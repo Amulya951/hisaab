@@ -1,0 +1,110 @@
+@import 'tailwindcss';
+
+/* Class-based dark mode: <html class="dark"> (toggled from the header). */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Semantic colour tokens. Components use bg-surface / text-muted / text-pos etc.
+ * and never hard-code light/dark pairs; the variables below switch per theme.
+ * Brand colours are sampled from the app icon.
+ */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-pos: var(--pos);
+  --color-neg: var(--neg);
+  --color-danger: var(--danger);
+  --color-brand: #0f6b50;
+  --color-brand-deep: #06362b;
+  --color-lime: #b8f25c;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+}
+
+:root {
+  --bg: #f2f5f3;
+  --surface: #ffffff;
+  --surface-2: #e9efec;
+  --line: #dbe3df;
+  --ink: #0b1f18;
+  --muted: #5d7068;
+  --accent: #0f6b50;
+  --accent-ink: #ffffff;
+  --pos: #0f7a52;
+  --neg: #c2410c;
+  --danger: #dc2626;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #06110d;
+  --surface: #0c1d17;
+  --surface-2: #132a22;
+  --line: #1d3a2f;
+  --ink: #e8f1ec;
+  --muted: #8ba69a;
+  --accent: #b8f25c;
+  --accent-ink: #06362b;
+  --pos: #b8f25c;
+  --neg: #ff8f7a;
+  --danger: #f87171;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: var(--font-sans);
+  overscroll-behavior-y: contain;
+}
+
+/* Hide scrollbars on horizontally scrolling chip rows but keep them scrollable. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.animate-sheet {
+  animation: sheet-up 180ms ease-out;
+}
+.animate-fade {
+  animation: fade-in 150ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet,
+  .animate-fade {
+    animation: none;
+  }
+}

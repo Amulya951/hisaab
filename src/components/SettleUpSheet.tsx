@@ -1,0 +1,135 @@
+import { useState, type FormEvent } from 'react';
+import { ME_ID, type Transfer } from '../types';
+import { formatINR, paiseToInput, parseRupees } from '../lib/money';
+import { useHisaab } from '../store/useHisaab';
+import type { GroupView } from '../store/useGroupView';
+import { Sheet } from './ui/Sheet';
+import { toast } from './ui/Toast';
+import { btn, chip, label } from './ui/styles';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  view: GroupView;
+  /** Pre-fill from a suggested transfer, or null for a blank payment. */
+  draft: Transfer | null;
+}
+
+/**
+ * Records a repayment made outside the app (cash, UPI, bank transfer).
+ * Pre-filled from a suggestion, but everything is editable, which covers
+ * partial payments and payments that don't follow the suggestions.
+ */
+export function SettleUpSheet({ open, onClose, view, draft }: Props) {
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Record a payment"
+      footer={
+        <button type="submit" form="settle-form" className={`${btn.primary} w-full`}>
+          Record payment
+        </button>
+      }
+    >
+      <SettleForm view={view} draft={draft} onDone={onClose} />
+    </Sheet>
+  );
+}
+
+function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer | null; onDone: () => void }) {
+  const addSettlement = useHisaab((s) => s.addSettlement);
+  const members = view.activeMembers;
+
+  const fallback = view.transfers[0];
+  const [from, setFrom] = useState(draft?.from ?? fallback?.from ?? ME_ID);
+  const [to, setTo] = useState(
+    draft?.to ?? fallback?.to ?? members.find((m) => m.id !== (fallback?.from ?? ME_ID))?.id ?? ME_ID,
+  );
+  const [amountStr, setAmountStr] = useState(draft ? paiseToInput(draft.amount) : '');
+  const [error, setError] = useState('');
+
+  const amount = parseRupees(amountStr);
+  const suggested = view.transfers.find((t) => t.from === from && t.to === to);
+
+  // Picking the current receiver as the payer swaps the two, instead of erroring.
+  const pickFrom = (id: string) => {
+    if (id === to) setTo(from);
+    setFrom(id);
+  };
+  const pickTo = (id: string) => {
+    if (id === from) setFrom(to);
+    setTo(id);
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (from === to) return setError('Pick two different people.');
+    if (!amount) return setError('Enter an amount greater than ₹0.');
+    addSettlement({ groupId: view.group.id, from, to, amount });
+    toast(`Recorded: ${view.nameOf(from)} paid ${view.nameOf(to)} ${formatINR(amount)}`);
+    onDone();
+  };
+
+  return (
+    <form id="settle-form" onSubmit={submit} className="space-y-6" noValidate>
+      <fieldset>
+        <legend className={label}>Who paid</legend>
+        <div className="flex flex-wrap gap-2">
+          {members.map((m) => (
+            <button key={m.id} type="button" aria-pressed={from === m.id} className={chip(from === m.id)} onClick={() => pickFrom(m.id)}>
+              {m.name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend className={label}>Paid to</legend>
+        <div className="flex flex-wrap gap-2">
+          {members.map((m) => (
+            <button key={m.id} type="button" aria-pressed={to === m.id} className={chip(to === m.id)} onClick={() => pickTo(m.id)}>
+              {m.name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <div>
+        <label htmlFor="settle-amount" className={label}>
+          Amount
+        </label>
+        <div className="flex items-baseline gap-1 rounded-2xl bg-surface-2 px-4 py-3">
+          <span className="text-2xl font-semibold text-muted">₹</span>
+          <input
+            id="settle-amount"
+            value={amountStr}
+            onChange={(e) => {
+              setAmountStr(e.target.value);
+              setError('');
+            }}
+            inputMode="decimal"
+            placeholder="0"
+            autoComplete="off"
+            autoFocus={!draft}
+            className="w-full bg-transparent text-3xl font-bold tabular-nums outline-none placeholder:text-muted/40"
+          />
+        </div>
+        {suggested && suggested.amount !== amount && (
+          <button
+            type="button"
+            className="mt-2 text-sm font-medium text-pos underline-offset-2 hover:underline"
+            onClick={() => setAmountStr(paiseToInput(suggested.amount))}
+          >
+            Use full amount owed: {formatINR(suggested.amount)}
+          </button>
+        )}
+        {error && (
+          <p className="mt-2 text-sm text-danger" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}

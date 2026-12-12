@@ -1,0 +1,343 @@
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Check } from 'lucide-react';
+import { ME_ID, type Paise, type SplitMode } from '../types';
+import { formatINR, parseRupees } from '../lib/money';
+import { checkExactSplit, splitEqually, withoutZeroShares } from '../lib/split';
+import { useHisaab } from '../store/useHisaab';
+import type { GroupView } from '../store/useGroupView';
+import { Sheet } from './ui/Sheet';
+import { Avatar } from './ui/Avatar';
+import { toast } from './ui/Toast';
+import { btn, chip, cx, input, label } from './ui/styles';
+
+/** One-tap descriptions for the most common expenses. */
+const QUICK = ['🍕 Food', '☕ Chai', '🚕 Cab', '🛒 Groceries', '🎬 Movie', '⛽ Fuel'];
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  view: GroupView;
+  onManageMembers: () => void;
+}
+
+/**
+ * Add-expense flow, built for as few taps as possible:
+ *   FAB → type amount (focused automatically) → Enter → description → Save.
+ * Paid by defaults to Me and the split defaults to everyone equally.
+ */
+export function ExpenseForm({ open, onClose, view, onManageMembers }: Props) {
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Add expense"
+      footer={
+        <button type="submit" form="expense-form" className={`${btn.primary} w-full`}>
+          Save expense
+        </button>
+      }
+    >
+      <ExpenseFormBody view={view} onDone={onClose} onManageMembers={onManageMembers} />
+    </Sheet>
+  );
+}
+
+function ExpenseFormBody({
+  view,
+  onDone,
+  onManageMembers,
+}: {
+  view: GroupView;
+  onDone: () => void;
+  onManageMembers: () => void;
+}) {
+  const addExpense = useHisaab((s) => s.addExpense);
+  const members = view.activeMembers;
+
+  const [amountStr, setAmountStr] = useState('');
+  const [description, setDescription] = useState('');
+  const [paidBy, setPaidBy] = useState(ME_ID);
+  const [mode, setMode] = useState<SplitMode>('equal');
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(members.map((m) => m.id)));
+  const [exactStrs, setExactStrs] = useState<Record<string, string>>({});
+  const [submitted, setSubmitted] = useState(false);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const descRef = useRef<HTMLInputElement>(null);
+
+  const amount = parseRupees(amountStr);
+  // Keep group order (Me first) so leftover paise from equal splits land on Me.
+  const selectedIds = members.filter((m) => selected.has(m.id)).map((m) => m.id);
+
+  // Recomputed every render: it's a handful of integer ops, cheaper than memo bookkeeping.
+  const { shares, error, exact } = (() => {
+    let error: string | null = null;
+    if (!amountStr.trim()) error = 'Enter an amount.';
+    else if (amount === null) error = 'That amount doesn’t look right. Use numbers, up to 2 decimals.';
+    else if (amount === 0) error = 'Amount must be more than ₹0.';
+    const total = amount ?? 0;
+
+    if (mode === 'equal') {
+      if (selectedIds.length === 0) error ??= 'Pick at least one person to split with.';
+      const shares = total > 0 && selectedIds.length > 0 ? splitEqually(total, selectedIds) : null;
+      return { shares, error, exact: null };
+    }
+
+    // Exact mode: blank inputs count as ₹0; invalid ones are reported by name.
+    const parsed: Record<string, Paise> = {};
+    const bad: string[] = [];
+    for (const m of members) {
+      const raw = exactStrs[m.id]?.trim();
+      if (!raw) continue;
+      const p = parseRupees(raw);
+      if (p === null) bad.push(m.name);
+      else parsed[m.id] = p;
+    }
+    const exact = checkExactSplit(total, parsed);
+    if (bad.length) error ??= `Check the amount for ${bad.join(', ')}.`;
+    if (!exact.ok && total > 0) {
+      error ??=
+        exact.remaining > 0
+          ? `${formatINR(exact.remaining)} still needs to be assigned.`
+          : exact.remaining < 0
+            ? `That's ${formatINR(-exact.remaining)} more than the total.`
+            : 'Enter at least one amount.';
+    }
+    return { shares: withoutZeroShares(parsed), error, exact };
+  })();
+
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const allSelected = selected.size === members.length;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    setSubmitted(true);
+    if (error || !shares || amount === null) {
+      if (amount === null || amount === 0) amountRef.current?.focus();
+      return;
+    }
+    const desc = description.trim() || 'Untitled expense';
+    addExpense({ groupId: view.group.id, description: desc, amount, paidBy, splitMode: mode, shares });
+    toast(`Added "${desc}" · ${formatINR(amount)}`);
+    onDone();
+  };
+
+  // On the amount field, Enter moves on to the description instead of submitting early.
+  const onAmountKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter' && !description.trim()) {
+      e.preventDefault();
+      descRef.current?.focus();
+    }
+  };
+
+  return (
+    <form id="expense-form" onSubmit={submit} className="space-y-6" noValidate>
+      {members.length === 1 && (
+        <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
+          <span className="flex-1 text-muted">It's just you in this group so far.</span>
+          <button type="button" className={btn.small} onClick={onManageMembers}>
+            Add friends
+          </button>
+        </div>
+      )}
+
+      {/* Amount: big, centred, focused on open */}
+      <div className="text-center">
+        <label htmlFor="amount" className="sr-only">
+          Amount in rupees
+        </label>
+        <div className="flex items-baseline justify-center gap-1">
+          <span className="text-3xl font-semibold text-muted">₹</span>
+          <input
+            id="amount"
+            ref={amountRef}
+            value={amountStr}
+            onChange={(e) => setAmountStr(e.target.value)}
+            onKeyDown={onAmountKey}
+            inputMode="decimal"
+            enterKeyHint="next"
+            placeholder="0"
+            autoFocus
+            autoComplete="off"
+            // Grow with the typed value so the ₹ sign hugs the number.
+            style={{ width: `${Math.max(amountStr.length, 1) + 0.5}ch` }}
+            className="max-w-full min-w-[1.5ch] bg-transparent text-center text-5xl font-bold tracking-tight tabular-nums outline-none placeholder:text-muted/40"
+          />
+        </div>
+        {submitted && error && (amount === null || amount === 0) && (
+          <p className="mt-1 text-sm text-danger" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+
+      <div>
+        <label htmlFor="desc" className={label}>
+          What was it for?
+        </label>
+        <input
+          id="desc"
+          ref={descRef}
+          className={input}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="Dinner, cab, groceries…"
+          enterKeyHint="done"
+          maxLength={60}
+          autoComplete="off"
+        />
+        <div className="no-scrollbar -mx-5 mt-2 flex gap-2 overflow-x-auto px-5">
+          {QUICK.map((q) => (
+            <button key={q} type="button" className={chip(description === q)} onClick={() => setDescription(q)}>
+              {q}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <fieldset>
+        <legend className={label}>Paid by</legend>
+        <div className="flex flex-wrap gap-2">
+          {members.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={paidBy === m.id}
+              className={chip(paidBy === m.id)}
+              onClick={() => setPaidBy(m.id)}
+            >
+              {m.name}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <div className="mb-2 flex items-center justify-between">
+          <legend className={cx(label, 'mb-0')}>Split</legend>
+          {/* Equal / exact toggle */}
+          <div role="radiogroup" aria-label="Split mode" className="flex rounded-full bg-surface-2 p-0.5 text-xs font-semibold">
+            {(['equal', 'exact'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                role="radio"
+                aria-checked={mode === m}
+                onClick={() => setMode(m)}
+                className={cx(
+                  'rounded-full px-3 py-1.5 transition',
+                  mode === m ? 'bg-accent text-accent-ink' : 'text-muted hover:text-ink',
+                )}
+              >
+                {m === 'equal' ? 'Equally' : 'Exact amounts'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {mode === 'equal' ? (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {members.map((m) => {
+                const on = selected.has(m.id);
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={on}
+                    className={chip(on)}
+                    onClick={() => toggle(m.id)}
+                  >
+                    {on && <Check className="size-3.5" />}
+                    {m.name}
+                  </button>
+                );
+              })}
+              {members.length > 2 && (
+                <button
+                  type="button"
+                  className="h-9 px-2 text-sm font-medium text-muted hover:text-ink"
+                  onClick={() => setSelected(allSelected ? new Set() : new Set(members.map((m) => m.id)))}
+                >
+                  {allSelected ? 'Clear' : 'All'}
+                </button>
+              )}
+            </div>
+            <EqualPreview amount={amount} count={selectedIds.length} />
+          </>
+        ) : (
+          <>
+            <ul className="space-y-2">
+              {members.map((m) => (
+                <li key={m.id} className="flex items-center gap-3">
+                  <Avatar id={m.id} name={m.name} size="sm" />
+                  <label htmlFor={`exact-${m.id}`} className="min-w-0 flex-1 truncate text-sm font-medium">
+                    {m.name}
+                  </label>
+                  <div className="relative w-32">
+                    <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">₹</span>
+                    <input
+                      id={`exact-${m.id}`}
+                      className={cx(input, 'h-10 pl-7 text-right tabular-nums')}
+                      value={exactStrs[m.id] ?? ''}
+                      onChange={(e) => setExactStrs((s) => ({ ...s, [m.id]: e.target.value }))}
+                      inputMode="decimal"
+                      placeholder="0"
+                      autoComplete="off"
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {exact && amount !== null && amount > 0 && (
+              // Sticky so the running total stays visible while typing in lower rows on a phone.
+              <div className="sticky -bottom-5 -mx-5 mt-3 bg-surface px-5 pt-1 pb-3">
+              <div
+                className={cx(
+                  'flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm',
+                  exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
+                )}
+              >
+                <span className="text-muted">
+                  {formatINR(exact.assigned)} of {formatINR(amount)}
+                </span>
+                <span className={cx('font-semibold', exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink')}>
+                  {exact.ok ? '✓ Adds up' : exact.remaining > 0 ? `${formatINR(exact.remaining)} left` : `${formatINR(-exact.remaining)} over`}
+                </span>
+              </div>
+              </div>
+            )}
+          </>
+        )}
+      </fieldset>
+
+      {/* Non-amount errors (amount errors are shown under the amount field) */}
+      {submitted && error && amount !== null && amount > 0 && (
+        <p className="text-sm text-danger" role="alert">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+/** "₹300 each" — or "₹33.34 / ₹33.33 each" when paise don't divide evenly. */
+function EqualPreview({ amount, count }: { amount: Paise | null; count: number }) {
+  if (!amount || count === 0) return null;
+  const base = Math.floor(amount / count);
+  const uneven = amount % count !== 0;
+  return (
+    <p className="mt-3 text-sm text-muted">
+      <span className="font-semibold text-ink tabular-nums">
+        {uneven ? `${formatINR(base + 1)} / ${formatINR(base)}` : formatINR(base)}
+      </span>{' '}
+      each · {count} {count === 1 ? 'person' : 'people'}
+    </p>
+  );
+}

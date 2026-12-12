@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Hisaab</title>
+    <meta name="description" content="Hisaab: split expenses with friends. Split without the paywall." />
+
+    <!-- Icons: all generated from public/icon.png (npm run icons) -->
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+
+    <!-- iOS home-screen behaviour -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Hisaab" />
+    <meta name="theme-color" content="#06110d" />
+
+    <!--
+      Apply the saved theme before first paint so light-mode users don't see
+      a dark flash. Reads the same localStorage key the Zustand store uses.
+    -->
+    <script>
+      try {
+        var s = JSON.parse(localStorage.getItem('hisaab') || '{}');
+        if (s.state && s.state.theme === 'light') {
+          document.documentElement.classList.remove('dark');
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f2f5f3');
+        }
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,77 @@
+import { Copy, MoreHorizontal, Users } from 'lucide-react';
+import { ME_ID } from '../types';
+import { formatINR } from '../lib/money';
+import { totalSpent } from '../lib/balances';
+import type { GroupView } from '../store/useGroupView';
+import { Avatar } from './ui/Avatar';
+import { btn, card, cx } from './ui/styles';
+
+interface Props {
+  view: GroupView;
+  onMembers: () => void;
+  onCopySummary: () => void;
+  onOptions: () => void;
+}
+
+/** Top card for the active group: my overall position + quick actions. */
+export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props) {
+  const { group, activeMembers, entries, balances } = view;
+  const mine = balances[ME_ID] ?? 0;
+  const spent = totalSpent(entries);
+
+  return (
+    <section className={cx(card, 'relative mx-4 overflow-hidden p-5')}>
+      {/* Subtle brand glow, echoing the icon's gradient */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-brand/30 blur-3xl dark:bg-brand/40"
+      />
+      <div className="relative flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-xl font-bold tracking-tight">{group.name}</h2>
+          <p className="text-sm text-muted">
+            {activeMembers.length} {activeMembers.length === 1 ? 'person' : 'people'}
+            {spent > 0 && <> · {formatINR(spent)} spent</>}
+          </p>
+        </div>
+        <button type="button" className={cx(btn.icon, '-mt-1 -mr-2')} onClick={onOptions} aria-label="Group options">
+          <MoreHorizontal className="size-5" />
+        </button>
+      </div>
+
+      <div className="relative mt-5">
+        <p className="text-sm text-muted">
+          {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entries.length ? 'You’re all square' : 'Nothing yet'}
+        </p>
+        <p
+          className={cx(
+            'mt-0.5 text-4xl font-bold tracking-tight tabular-nums',
+            mine > 0 ? 'text-pos' : mine < 0 ? 'text-neg' : 'text-ink',
+          )}
+        >
+          {formatINR(Math.abs(mine))}
+        </p>
+      </div>
+
+      <div className="relative mt-5 grid grid-cols-2 gap-2">
+        <button type="button" onClick={onMembers} className={btn.small} aria-label="Manage members">
+          {activeMembers.length > 1 ? (
+            <span className="flex -space-x-2" aria-hidden>
+              {activeMembers.slice(0, 3).map((m) => (
+                <span key={m.id} className="rounded-full ring-2 ring-surface-2">
+                  <Avatar id={m.id} name={m.name} size="xs" />
+                </span>
+              ))}
+            </span>
+          ) : (
+            <Users className="size-4" />
+          )}
+          <span>Members</span>
+        </button>
+        <button type="button" onClick={onCopySummary} className={btn.small} disabled={entries.length === 0}>
+          <Copy className="size-4" /> <span>Copy summary</span>
+        </button>
+      </div>
+    </section>
+  );
+}

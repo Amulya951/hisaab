@@ -1,0 +1,11 @@
+node_modules
+dist
+dev-dist
+*.local
+*.tsbuildinfo
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+
+.vercel
+.env*
