@@ -49,32 +49,24 @@ It runs on Firebase's free plan: no ads, no paywall, no server to maintain.
 - **Copy summary**: one tap copies a WhatsApp-formatted summary of who pays whom.
 - Dark mode by default, with a light mode toggle. Mobile-first layout, installable as a PWA.
 
-## Set up Firebase (one time, free, about 10 minutes)
+## Firebase
 
-Hisaab stores accounts and groups in **your own** Firebase project on the free **Spark** plan. No credit card is needed.
+This copy is connected to the Firebase project in [`src/firebase/config.ts`](src/firebase/config.ts) (free **Spark** plan, Firestore in Mumbai). Deploying needs no environment variables: import the repo in Vercel and deploy.
 
-1. **Create a project.** Go to [console.firebase.google.com](https://console.firebase.google.com) → **Create a project** (e.g. `hisaab`). Google Analytics isn't needed.
-2. **Turn on email sign-in.** **Build → Authentication → Get started → Sign-in method → Email/Password** → enable the first switch only (leave *Email link* off) → **Save**.
-   - Recommended: **Authentication → Settings → Password policy** → require at least **8 characters**. The app asks for 8, and this enforces it on the server too.
-   - Check that **Authentication → Settings → User actions → Email enumeration protection** is on (the default for new projects). It stops anyone from using the sign-in form to find out who has an account.
-3. **Create the database.** **Build → Firestore Database → Create database** → choose a location near your group (e.g. `asia-south1 (Mumbai)`) → **Start in production mode**.
-4. **Install the security rules.** In Firestore, open the **Rules** tab, replace everything with the contents of [`firestore.rules`](firestore.rules), and click **Publish**.
-   *(Or with the CLI: `npx firebase-tools deploy --only firestore:rules --project <your-project-id>`.)*
-   **Don't skip this step.** The rules are what keep groups private and enforce who can edit what.
-5. **Register the web app.** **Project settings (⚙) → Your apps → Web `</>`** → nickname `Hisaab` → **Register app** (skip Firebase Hosting). Note the `apiKey`, `authDomain`, `projectId` and `appId` values from the config it shows.
-6. **Give the values to Vercel.** In your Vercel project, go to **Settings → Environment Variables** and add these for *Production* (and *Preview* if you use preview deploys):
+> Those config values identify the project and are shipped to every visitor's browser; for Firebase that's normal and not a secret.
+> What protects your data is [`firestore.rules`](firestore.rules) plus email verification. Real secrets never go in this repo (`.env*` files are git-ignored).
 
-   | Name | Value |
-   | --- | --- |
-   | `VITE_FIREBASE_API_KEY` | `apiKey` |
-   | `VITE_FIREBASE_AUTH_DOMAIN` | `authDomain` (e.g. `hisaab-1234.firebaseapp.com`) |
-   | `VITE_FIREBASE_PROJECT_ID` | `projectId` |
-   | `VITE_FIREBASE_APP_ID` | `appId` |
+**After changing `firestore.rules`**, deploy them: `npx firebase-tools deploy --only firestore`. (`.firebaserc` points at the project.)
 
-   Then **Deployments → ⋯ → Redeploy**. Until these are set, the site shows a "not connected to Firebase yet" screen.
+### Running your own copy (one time, free, about 10 minutes)
 
-> These four values identify your project and end up in the page's JavaScript; for Firebase that's normal and not a secret.
-> What protects your data is the security rules from step 4. Real secrets never go in this repo (`.env*` files are git-ignored).
+1. **Create a project** at [console.firebase.google.com](https://console.firebase.google.com). Google Analytics isn't needed.
+2. **Turn on email sign-in:** **Build → Authentication → Get started → Sign-in method → Email/Password** → enable the first switch only → **Save**.
+   - Recommended: **Settings → Password policy** → require at least **8 characters**. Also check that **Settings → User actions → Email enumeration protection** is on.
+3. **Create the database:** **Build → Firestore Database → Create database** → a location near your group → **production mode**.
+4. **Install the security rules:** paste [`firestore.rules`](firestore.rules) into the **Rules** tab and **Publish**, or run `npx firebase-tools deploy --only firestore --project <your-project-id>`. **Don't skip this.**
+5. **Register a web app:** **Project settings (⚙) → Your apps → Web `</>`**. Put its `apiKey`, `authDomain`, `projectId` and `appId` into `src/firebase/config.ts`, and your project id into `.firebaserc`.
+   *(Or leave the file alone and set `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` in Vercel's environment variables. They take precedence.)*
 
 **What the free plan covers:** Firestore allows 50,000 reads and 20,000 writes per day and 1 GiB of storage, which is far more than a few groups of friends use. Profile photos are resized on the phone to a small JPEG (about 15 KB) and stored in Firestore. Firebase Storage would need the paid plan.
 
@@ -82,15 +74,15 @@ Hisaab stores accounts and groups in **your own** Firebase project on the free *
 
 ```bash
 npm install
-cp .env.example .env.local   # fill in the four VITE_FIREBASE_* values
-npm run dev                  # http://localhost:5173
+npm run dev        # http://localhost:5173, uses the real Firebase project
+npm run dev:emu    # same, but against local Firebase emulators (needs Java 21+)
 ```
 
-**Or without a Firebase project:** `npm run dev:emu` starts local Firebase emulators (they need Java 21+) plus the dev server. No real emails are sent; the verify screen links to the emulator's list of verification links.
+With `dev:emu`, nothing touches the real project and no real emails are sent; the verify screen links to the emulator's list of verification links. Emulator data is wiped when you stop it.
 
 | Script | What it does |
 | --- | --- |
-| `npm run dev` | Dev server with hot reload (uses `.env.local`, or the emulators if it has no keys) |
+| `npm run dev` | Dev server with hot reload, using the real Firebase project |
 | `npm run dev:emu` | Firebase Auth + Firestore emulators and the dev server, all local |
 | `npm run build` | Type-check + production build into `dist/` (includes service worker + manifest) |
 | `npm run preview` | Serve the production build locally |

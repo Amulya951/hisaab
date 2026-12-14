@@ -43,11 +43,16 @@ function watchProfile(uid: string, createIfMissing?: User) {
       } else if (createIfMissing && !snap.metadata.fromCache) {
         // First sign-in after verifying: create my public profile.
         const name = createIfMissing.displayName?.trim() || createIfMissing.email?.split('@')[0] || 'Me';
-        void setDoc(doc(db, 'users', uid), { name: name.slice(0, 40), photo: null, updatedAt: Date.now() });
+        void setDoc(doc(db, 'users', uid), { name: name.slice(0, 40), photo: null, updatedAt: Date.now() }).catch((e) =>
+          console.error('Could not create profile', e),
+        );
       }
     },
-    () => {
-      /* a group-mate's profile we can't read: fall back to the name in the group */
+    (err) => {
+      // A profile we can't read falls back to the name in the group. Forget the
+      // listener so it can be attached again later (e.g. after a token refresh).
+      profileSubs.delete(uid);
+      if (createIfMissing) console.error('Profile listener failed', err);
     },
   );
   profileSubs.set(uid, unsub);
@@ -116,10 +121,21 @@ function startData(user: User) {
         // Names and photos of everyone who has joined my groups.
         groups.flatMap((g) => g.memberUids).forEach((uid) => watchProfile(uid));
       },
-      () => useCloud.setState({ groupsLoaded: true }),
+      (err) => {
+        // Not expected once signed in and verified. A dead listener would leave
+        // the app frozen, so log it and start listening again (a few times).
+        console.error('Groups listener failed', err);
+        useCloud.setState({ groupsLoaded: true });
+        if (restarts < 3 && activeUid === user.uid) {
+          restarts++;
+          setTimeout(() => activeUid === user.uid && startData(user), 2000 * restarts);
+        }
+      },
     ),
   );
 }
+
+let restarts = 0;
 
 let started = false;
 let paused = false;
@@ -146,20 +162,43 @@ export function startSync() {
 
   // onIdTokenChanged (not onAuthStateChanged) so we also notice when the
   // email becomes verified and the token is refreshed.
-  onIdTokenChanged(fb().auth, (user) => {
+  let seq = 0;
+  onIdTokenChanged(fb().auth, async (user) => {
     if (paused) return;
+    const mine = ++seq;
     if (!user) {
       stopData();
       useCloud.setState({ status: 'signedOut', user: null, ...emptyData });
       return;
     }
     const info = { uid: user.uid, email: user.email ?? '', displayName: user.displayName };
-    if (!user.emailVerified) {
+
+    // The database checks the *token's* email_verified claim, not the user
+    // object. Right after verifying, reload() already says "verified" while the
+    // token still says otherwise; listening then would be refused. So go by
+    // the token, and fetch a fresh one when they disagree (this listener then
+    // runs again with it).
+    let verified: boolean;
+    try {
+      verified = (await user.getIdTokenResult()).claims.email_verified === true;
+      if (!verified && user.emailVerified) {
+        await user.getIdToken(true);
+        return;
+      }
+    } catch {
+      verified = user.emailVerified; // offline with an expired token: trust the cached account
+    }
+    if (paused || mine !== seq) return; // a newer auth change arrived meanwhile
+
+    if (!verified) {
       stopData();
       useCloud.setState({ status: 'unverified', user: info, ...emptyData });
       return;
     }
-    if (activeUid !== user.uid) startData(user);
+    if (activeUid !== user.uid) {
+      restarts = 0;
+      startData(user);
+    }
     useCloud.setState({ status: 'ready', user: info });
   });
 }

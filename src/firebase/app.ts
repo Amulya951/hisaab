@@ -8,21 +8,23 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 
+import { firebaseConfig } from './config';
+
 const env = import.meta.env;
 
 /**
- * Local development without a real Firebase project talks to the Firebase
- * emulators (`npm run dev:emu`). A "demo-" project id never touches the cloud.
+ * `npm run dev:emu` (Vite mode "emulator") talks to local Firebase emulators
+ * instead of the real project. A "demo-" project id never touches the cloud.
  */
-export const usingEmulators = env.VITE_USE_EMULATORS === 'true' || (env.DEV && !env.VITE_FIREBASE_API_KEY);
+export const usingEmulators = env.MODE === 'emulator' || env.VITE_USE_EMULATORS === 'true';
 
 const config = usingEmulators
   ? { apiKey: 'demo-api-key', authDomain: 'demo-hisaab.firebaseapp.com', projectId: 'demo-hisaab', appId: 'demo-app' }
   : {
-      apiKey: env.VITE_FIREBASE_API_KEY,
-      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-      projectId: env.VITE_FIREBASE_PROJECT_ID,
-      appId: env.VITE_FIREBASE_APP_ID,
+      apiKey: env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+      authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+      projectId: env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+      appId: env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
     };
 
 /** False when a production build is missing its VITE_FIREBASE_* settings. */
