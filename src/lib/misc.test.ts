@@ -9,11 +9,16 @@ import type { Entry, Group } from '../types';
 const group: Group = {
   id: 'g',
   name: 'Goa trip',
+  hostUid: 'u1',
+  hostMemberId: 'me',
+  memberUids: ['u1'],
+  inviteToken: 'tok',
   createdAt: 0,
+  updatedAt: 0,
   members: [
-    { id: 'me', name: 'Me' },
-    { id: 'r', name: 'Rahul' },
-    { id: 'p', name: 'Priya' },
+    { id: 'me', name: 'Me', uid: 'u1', removed: false, order: 0 },
+    { id: 'r', name: 'Rahul', uid: null, removed: false, order: 1 },
+    { id: 'p', name: 'Priya', uid: null, removed: false, order: 2 },
   ],
 };
 const entries: Entry[] = [
@@ -71,7 +76,7 @@ describe('backup', () => {
 
 describe('myMonthlyShare', () => {
   it('counts only my share, per month', () => {
-    expect(myMonthlyShare(entries)).toEqual([
+    expect(myMonthlyShare(entries, 'me')).toEqual([
       { month: '2026-11', paise: 300000 },
       { month: '2026-12', paise: 20000 },
     ]);

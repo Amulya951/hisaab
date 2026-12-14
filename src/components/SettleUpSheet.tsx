@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { ME_ID, type Transfer } from '../types';
+import type { Transfer } from '../types';
 import { formatINR, paiseToInput, parseRupees } from '../lib/money';
-import { useHisaab } from '../store/useHisaab';
+import { addSettlement } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
 import { toast } from './ui/Toast';
@@ -38,13 +38,14 @@ export function SettleUpSheet({ open, onClose, view, draft }: Props) {
 }
 
 function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer | null; onDone: () => void }) {
-  const addSettlement = useHisaab((s) => s.addSettlement);
   const members = view.activeMembers;
+  const me = view.meId;
 
-  const fallback = view.transfers[0];
-  const [from, setFrom] = useState(draft?.from ?? fallback?.from ?? ME_ID);
+  // Default: the first suggested payment that involves me, else the first one, else me paying someone.
+  const fallback = view.transfers.find((t) => t.from === me || t.to === me) ?? view.transfers[0];
+  const [from, setFrom] = useState(draft?.from ?? fallback?.from ?? me);
   const [to, setTo] = useState(
-    draft?.to ?? fallback?.to ?? members.find((m) => m.id !== (fallback?.from ?? ME_ID))?.id ?? ME_ID,
+    draft?.to ?? fallback?.to ?? members.find((m) => m.id !== (fallback?.from ?? me))?.id ?? me,
   );
   const [amountStr, setAmountStr] = useState(draft ? paiseToInput(draft.amount) : '');
   const [error, setError] = useState('');
@@ -66,8 +67,8 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
     e.preventDefault();
     if (from === to) return setError('Pick two different people.');
     if (!amount) return setError('Enter an amount greater than ₹0.');
-    addSettlement({ groupId: view.group.id, from, to, amount });
-    toast(`Recorded: ${view.nameOf(from)} paid ${view.nameOf(to)} ${formatINR(amount)}`);
+    addSettlement(view.group, { from, to, amount });
+    toast(`Recorded: ${view.nameOf(from)} paid ${to === me ? 'you' : view.nameOf(to)} ${formatINR(amount)}`);
     onDone();
   };
 
@@ -78,7 +79,7 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
         <div className="flex flex-wrap gap-2">
           {members.map((m) => (
             <button key={m.id} type="button" aria-pressed={from === m.id} className={chip(from === m.id)} onClick={() => pickFrom(m.id)}>
-              {m.name}
+              {view.nameOf(m.id)}
             </button>
           ))}
         </div>
@@ -89,7 +90,7 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
         <div className="flex flex-wrap gap-2">
           {members.map((m) => (
             <button key={m.id} type="button" aria-pressed={to === m.id} className={chip(to === m.id)} onClick={() => pickTo(m.id)}>
-              {m.name}
+              {view.nameOf(m.id)}
             </button>
           ))}
         </div>

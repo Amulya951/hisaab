@@ -25,6 +25,12 @@ describe('computeBalances', () => {
     expect(Object.values(bal).reduce((x, y) => x + y, 0)).toBe(0);
   });
 
+  it('ignores removed (soft-deleted) entries', () => {
+    const withRemoved: Entry[] = [...entries, { ...entries[0]!, id: 'gone', deleted: true } as Entry];
+    expect(computeBalances(['me', 'a', 'b'], withRemoved)).toEqual(computeBalances(['me', 'a', 'b'], entries));
+    expect(totalSpent(withRemoved)).toBe(totalSpent(entries));
+  });
+
   it('includes members with no entries at 0', () => {
     expect(computeBalances(['me', 'z'], [])).toEqual({ me: 0, z: 0 });
   });

@@ -1,24 +1,29 @@
 import { useState } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
-import { ME_ID, type Entry, type Expense, type Settlement } from '../types';
+import { ChevronDown, CloudUpload, Pencil, Trash2 } from 'lucide-react';
+import type { Entry, Expense, Settlement } from '../types';
 import { formatINR } from '../lib/money';
-import { useHisaab } from '../store/useHisaab';
+import { removeEntry } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { dayLabel, timeLabel } from '../utils/date';
+import { ExpenseForm } from './ExpenseForm';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
 import { toast } from './ui/Toast';
 import { btn, card, cx } from './ui/styles';
 
-/** All expenses + settlements in the group, newest first, grouped by day. */
+/**
+ * All expenses + payments in the group, newest first, grouped by day.
+ * Everyone sees everything; edit/remove is offered only to whoever added an
+ * entry, and to the host (the server rules enforce the same).
+ */
 export function HistoryList({ view }: { view: GroupView }) {
-  const deleteEntry = useHisaab((s) => s.deleteEntry);
-  const [pending, setPending] = useState<Entry | null>(null);
+  const [toRemove, setToRemove] = useState<Entry | null>(null);
+  const [editing, setEditing] = useState<Expense | null>(null);
 
   if (view.entries.length === 0) {
     return (
       <EmptyState emoji="📭" title="Nothing here yet">
-        Expenses and payments you record will show up here, newest first.
+        Expenses and payments anyone in the group records will show up here, newest first.
       </EmptyState>
     );
   }
@@ -32,12 +37,15 @@ export function HistoryList({ view }: { view: GroupView }) {
     else sections.push({ label, items: [e] });
   }
 
-  const confirmDelete = () => {
-    if (!pending) return;
-    deleteEntry(pending.id);
-    toast(pending.kind === 'expense' ? `Deleted "${pending.description}"` : 'Payment deleted');
-    setPending(null);
+  const confirmRemove = () => {
+    if (!toRemove) return;
+    removeEntry(view.group, toRemove);
+    toast(toRemove.kind === 'expense' ? `Deleted "${toRemove.description}"` : 'Payment deleted');
+    setToRemove(null);
   };
+
+  const removerNote =
+    toRemove && toRemove.createdBy && toRemove.createdBy !== view.uid ? ` It was added by ${view.addedBy(toRemove)}.` : '';
 
   return (
     <div className="space-y-5 px-4">
@@ -47,39 +55,47 @@ export function HistoryList({ view }: { view: GroupView }) {
           <ul className={cx(card, 'divide-y divide-line overflow-hidden')}>
             {s.items.map((e) =>
               e.kind === 'expense' ? (
-                <ExpenseItem key={e.id} expense={e} view={view} onDelete={() => setPending(e)} />
+                <ExpenseItem
+                  key={e.id}
+                  expense={e}
+                  view={view}
+                  onEdit={() => setEditing(e)}
+                  onDelete={() => setToRemove(e)}
+                />
               ) : (
-                <SettlementItem key={e.id} settlement={e} view={view} onDelete={() => setPending(e)} />
+                <SettlementItem key={e.id} settlement={e} view={view} onDelete={() => setToRemove(e)} />
               ),
             )}
           </ul>
         </section>
       ))}
 
+      <ExpenseForm open={editing !== null} onClose={() => setEditing(null)} view={view} editing={editing} />
+
       <ConfirmDialog
-        open={pending !== null}
-        title={pending?.kind === 'settlement' ? 'Delete this payment?' : 'Delete this expense?'}
+        open={toRemove !== null}
+        title={toRemove?.kind === 'settlement' ? 'Delete this payment?' : 'Delete this expense?'}
         message={
-          pending && (
+          toRemove && (
             <>
-              {pending.kind === 'expense' ? (
+              {toRemove.kind === 'expense' ? (
                 <>
-                  <strong className="text-ink">{pending.description}</strong> ({formatINR(pending.amount)})
+                  <strong className="text-ink">{toRemove.description}</strong> ({formatINR(toRemove.amount)})
                 </>
               ) : (
                 <>
                   <strong className="text-ink">
-                    {view.nameOf(pending.from)} → {view.nameOf(pending.to)}
+                    {view.nameOf(toRemove.from)} → {view.nameOf(toRemove.to)}
                   </strong>{' '}
-                  ({formatINR(pending.amount)})
+                  ({formatINR(toRemove.amount)})
                 </>
               )}{' '}
-              will be removed and balances recalculated. This can't be undone.
+              will be removed for everyone in the group and balances recalculated.{removerNote}
             </>
           )
         }
-        onConfirm={confirmDelete}
-        onCancel={() => setPending(null)}
+        onConfirm={confirmRemove}
+        onCancel={() => setToRemove(null)}
       />
     </div>
   );
@@ -91,14 +107,37 @@ function splitEmoji(text: string): { icon: string; label: string } {
   return m ? { icon: m[1]!, label: m[2] || text } : { icon: '🧾', label: text };
 }
 
-function ExpenseItem({ expense: e, view, onDelete }: { expense: Expense; view: GroupView; onDelete: () => void }) {
+/** Small "not uploaded yet" marker for entries saved offline. */
+function Unsynced({ view, id }: { view: GroupView; id: string }) {
+  if (!view.pendingIds.has(id)) return null;
+  return (
+    <span className="ml-1 inline-flex items-center gap-0.5 align-middle text-[10px] text-muted" title="Saved on this device, not synced yet">
+      <CloudUpload className="size-3" aria-hidden />
+      <span className="sr-only">not synced yet</span>
+    </span>
+  );
+}
+
+function ExpenseItem({
+  expense: e,
+  view,
+  onEdit,
+  onDelete,
+}: {
+  expense: Expense;
+  view: GroupView;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const { icon, label } = splitEmoji(e.description);
   const people = Object.keys(e.shares).length;
+  const canEdit = view.canEdit(e);
+  const addedBy = view.addedBy(e);
 
   // My stake: what I paid minus my share.
-  const paidByMe = e.paidBy === ME_ID;
-  const myShare = e.shares[ME_ID] ?? 0;
+  const paidByMe = e.paidBy === view.meId;
+  const myShare = e.shares[view.meId] ?? 0;
   const net = (paidByMe ? e.amount : 0) - myShare;
   const involved = paidByMe || myShare > 0;
 
@@ -115,7 +154,10 @@ function ExpenseItem({ expense: e, view, onDelete }: { expense: Expense; view: G
             {icon}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{label}</span>
+            <span className="block truncate font-medium">
+              {label}
+              <Unsynced view={view} id={e.id} />
+            </span>
             <span className="block truncate text-xs text-muted">
               {view.nameOf(e.paidBy)} paid {formatINR(e.amount)} ·{' '}
               {e.splitMode === 'exact' ? 'exact split' : `${people} ${people === 1 ? 'way' : 'ways'}`}
@@ -137,9 +179,11 @@ function ExpenseItem({ expense: e, view, onDelete }: { expense: Expense; view: G
           </span>
           <ChevronDown className={cx('size-4 shrink-0 text-muted transition', open && 'rotate-180')} aria-hidden />
         </button>
-        <button type="button" className={btn.icon} onClick={onDelete} aria-label={`Delete ${e.description}`}>
-          <Trash2 className="size-4" />
-        </button>
+        {canEdit && (
+          <button type="button" className={btn.icon} onClick={onDelete} aria-label={`Delete ${e.description}`}>
+            <Trash2 className="size-4" />
+          </button>
+        )}
       </div>
 
       {open && (
@@ -152,7 +196,17 @@ function ExpenseItem({ expense: e, view, onDelete }: { expense: Expense; view: G
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-xs text-muted">Added at {timeLabel(e.createdAt)}</p>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <p className="text-xs text-muted">
+              {addedBy ? `Added by ${addedBy}` : 'Added'} at {timeLabel(e.createdAt)}
+              {e.updatedAt && e.updatedAt - e.createdAt > 60_000 ? ' · edited' : ''}
+            </p>
+            {canEdit && (
+              <button type="button" className={btn.small} onClick={onEdit}>
+                <Pencil className="size-3.5" /> Edit
+              </button>
+            )}
+          </div>
         </div>
       )}
     </li>
@@ -160,7 +214,9 @@ function ExpenseItem({ expense: e, view, onDelete }: { expense: Expense; view: G
 }
 
 function SettlementItem({ settlement: s, view, onDelete }: { settlement: Settlement; view: GroupView; onDelete: () => void }) {
-  const mine = s.to === ME_ID ? 'you received' : s.from === ME_ID ? 'you paid' : null;
+  const me = view.meId;
+  const mine = s.to === me ? 'you received' : s.from === me ? 'you paid' : null;
+  const addedBy = view.addedBy(s);
   return (
     <li className="flex items-center gap-3 py-3 pr-1 pl-4">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent/15 text-lg" aria-hidden>
@@ -168,17 +224,23 @@ function SettlementItem({ settlement: s, view, onDelete }: { settlement: Settlem
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">
-          {view.nameOf(s.from)} paid {view.nameOf(s.to)}
+          {view.nameOf(s.from)} paid {s.to === me ? 'you' : view.nameOf(s.to)}
+          <Unsynced view={view} id={s.id} />
         </span>
-        <span className="block text-xs text-muted">Settlement · {timeLabel(s.createdAt)}</span>
+        <span className="block truncate text-xs text-muted">
+          Payment · {timeLabel(s.createdAt)}
+          {addedBy && addedBy !== 'You' ? ` · added by ${addedBy}` : ''}
+        </span>
       </span>
       <span className="shrink-0 text-right">
         {mine && <span className="block text-[11px] text-muted">{mine}</span>}
         <span className="block text-sm font-semibold tabular-nums">{formatINR(s.amount)}</span>
       </span>
-      <button type="button" className={btn.icon} onClick={onDelete} aria-label="Delete payment">
-        <Trash2 className="size-4" />
-      </button>
+      {view.canEdit(s) && (
+        <button type="button" className={btn.icon} onClick={onDelete} aria-label="Delete payment">
+          <Trash2 className="size-4" />
+        </button>
+      )}
     </li>
   );
 }

@@ -16,6 +16,7 @@ export function computeBalances(memberIds: readonly string[], entries: readonly 
   };
 
   for (const e of entries) {
+    if (e.deleted) continue; // removed entries stay in history but no longer count
     if (e.kind === 'expense') {
       add(e.paidBy, e.amount);
       for (const [id, share] of Object.entries(e.shares)) add(id, -share);
@@ -27,12 +28,15 @@ export function computeBalances(memberIds: readonly string[], entries: readonly 
   return bal;
 }
 
-/** Sum of all expense amounts (settlements are not spending). */
+/** Sum of all expense amounts (settlements are not spending; removed entries don't count). */
 export function totalSpent(entries: readonly Entry[]): Paise {
-  return entries.reduce((sum, e) => (e.kind === 'expense' ? sum + e.amount : sum), 0);
+  return entries.reduce((sum, e) => (e.kind === 'expense' && !e.deleted ? sum + e.amount : sum), 0);
 }
 
-/** True if this member appears anywhere in the entries (as payer, sharer or in a settlement). */
+/**
+ * True if this member appears anywhere in the entries (as payer, sharer or in
+ * a settlement), including removed ones, so their name keeps rendering.
+ */
 export function isMemberReferenced(memberId: string, entries: readonly Entry[]): boolean {
   return entries.some((e) =>
     e.kind === 'expense' ? e.paidBy === memberId || memberId in e.shares : e.from === memberId || e.to === memberId,

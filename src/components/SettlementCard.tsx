@@ -1,12 +1,12 @@
 import { ArrowRight } from 'lucide-react';
-import { ME_ID, type Transfer } from '../types';
+import type { Transfer } from '../types';
 import { formatINR } from '../lib/money';
 import { buildUpiLink, isValidVpa } from '../lib/upi';
 import type { GroupView } from '../store/useGroupView';
 import { Avatar } from './ui/Avatar';
 import { btn, cx } from './ui/styles';
 
-/** One suggested payment ("Rahul pays Me ₹1,200") with a Settle button. */
+/** One suggested payment ("Rahul pays you ₹1,200") with a Settle button. */
 export function SettlementCard({
   transfer,
   view,
@@ -17,15 +17,19 @@ export function SettlementCard({
   onSettle: (t: Transfer) => void;
 }) {
   const { from, to, amount } = transfer;
-  const fromName = view.nameOf(from);
-  const toName = view.nameOf(to);
+  const me = view.meId;
+  const fromName = view.fullNameOf(from);
+  const toName = view.fullNameOf(to);
+  // Grammar: "You pay Rahul" / "Rahul pays you" / "Rahul pays Priya".
+  const [subject, verb, object] =
+    from === me ? ['You', ' pay ', toName] : to === me ? [fromName, ' pays ', 'you'] : [fromName, ' pays ', toName];
 
   // v2 scaffold: when *I* owe someone who has a UPI ID saved, offer a deep link
   // that opens GPay/PhonePe with the amount pre-filled. Hidden until the
   // members screen gains a UPI ID field (see README roadmap).
   const payee = view.group.members.find((m) => m.id === to);
   const upiLink =
-    from === ME_ID && payee?.upiId && isValidVpa(payee.upiId)
+    from === me && payee?.upiId && isValidVpa(payee.upiId)
       ? buildUpiLink({ payeeVpa: payee.upiId, payeeName: payee.name, amount, note: `Hisaab: ${view.group.name}` })
       : null;
 
@@ -38,14 +42,14 @@ export function SettlementCard({
       </div>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">
-          <span className="font-semibold">{fromName}</span>
-          <span className="text-muted"> pays </span>
-          <span className="font-semibold">{toName}</span>
+          <span className="font-semibold">{subject}</span>
+          <span className="text-muted">{verb}</span>
+          <span className="font-semibold">{object}</span>
         </p>
         <p
           className={cx(
             'font-bold tabular-nums',
-            to === ME_ID ? 'text-pos' : from === ME_ID ? 'text-neg' : 'text-ink',
+            to === me ? 'text-pos' : from === me ? 'text-neg' : 'text-ink',
           )}
         >
           {formatINR(amount)}
@@ -60,7 +64,7 @@ export function SettlementCard({
         type="button"
         className={btn.smallAccent}
         onClick={() => onSettle(transfer)}
-        aria-label={`Settle: ${fromName} pays ${toName} ${formatINR(amount)}`}
+        aria-label={`Settle: ${subject}${verb}${object} ${formatINR(amount)}`}
       >
         Settle
       </button>

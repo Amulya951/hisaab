@@ -1,9 +1,9 @@
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Check } from 'lucide-react';
-import { ME_ID, type Paise, type SplitMode } from '../types';
-import { formatINR, parseRupees } from '../lib/money';
+import type { Expense, Paise, SplitMode } from '../types';
+import { formatINR, paiseToInput, parseRupees } from '../lib/money';
 import { checkExactSplit, splitEqually, withoutZeroShares } from '../lib/split';
-import { useHisaab } from '../store/useHisaab';
+import { addExpense, updateExpense } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
 import { Avatar } from './ui/Avatar';
@@ -17,55 +17,71 @@ interface Props {
   open: boolean;
   onClose: () => void;
   view: GroupView;
-  onManageMembers: () => void;
+  /** Expense to edit; omit to add a new one. */
+  editing?: Expense | null;
+  onManageMembers?: () => void;
 }
 
 /**
  * Add-expense flow, built for as few taps as possible:
  *   FAB → type amount (focused automatically) → Enter → description → Save.
- * Paid by defaults to Me and the split defaults to everyone equally.
+ * Paid by defaults to you and the split defaults to everyone equally.
+ * The same form edits an existing expense (whoever added it, or the host).
  */
-export function ExpenseForm({ open, onClose, view, onManageMembers }: Props) {
+export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: Props) {
   return (
     <Sheet
       open={open}
       onClose={onClose}
-      title="Add expense"
+      title={editing ? 'Edit expense' : 'Add expense'}
       footer={
         <button type="submit" form="expense-form" className={`${btn.primary} w-full`}>
-          Save expense
+          {editing ? 'Save changes' : 'Save expense'}
         </button>
       }
     >
-      <ExpenseFormBody view={view} onDone={onClose} onManageMembers={onManageMembers} />
+      <ExpenseFormBody view={view} editing={editing ?? null} onDone={onClose} onManageMembers={onManageMembers} />
     </Sheet>
   );
 }
 
 function ExpenseFormBody({
   view,
+  editing,
   onDone,
   onManageMembers,
 }: {
   view: GroupView;
+  editing: Expense | null;
   onDone: () => void;
-  onManageMembers: () => void;
+  onManageMembers?: () => void;
 }) {
-  const addExpense = useHisaab((s) => s.addExpense);
-  const members = view.activeMembers;
+  // When editing, also list anyone in this expense who has since been removed,
+  // so saving doesn't silently drop their share.
+  const [members] = useState(() =>
+    editing
+      ? view.group.members.filter((m) => !m.removed || m.id === editing.paidBy || m.id in editing.shares)
+      : view.activeMembers,
+  );
 
-  const [amountStr, setAmountStr] = useState('');
-  const [description, setDescription] = useState('');
-  const [paidBy, setPaidBy] = useState(ME_ID);
-  const [mode, setMode] = useState<SplitMode>('equal');
-  const [selected, setSelected] = useState<Set<string>>(() => new Set(members.map((m) => m.id)));
-  const [exactStrs, setExactStrs] = useState<Record<string, string>>({});
+  const [amountStr, setAmountStr] = useState(editing ? paiseToInput(editing.amount) : '');
+  const [description, setDescription] = useState(editing?.description ?? '');
+  const [paidBy, setPaidBy] = useState(editing?.paidBy ?? view.meId);
+  const [mode, setMode] = useState<SplitMode>(editing?.splitMode ?? 'equal');
+  const [selected, setSelected] = useState<Set<string>>(
+    () => new Set(editing ? Object.keys(editing.shares) : members.map((m) => m.id)),
+  );
+  const [exactStrs, setExactStrs] = useState<Record<string, string>>(() =>
+    editing?.splitMode === 'exact'
+      ? Object.fromEntries(Object.entries(editing.shares).map(([id, p]) => [id, paiseToInput(p)]))
+      : {},
+  );
   const [submitted, setSubmitted] = useState(false);
   const amountRef = useRef<HTMLInputElement>(null);
   const descRef = useRef<HTMLInputElement>(null);
 
   const amount = parseRupees(amountStr);
-  // Keep group order (Me first) so leftover paise from equal splits land on Me.
+  // Keep group order (host first) so leftover paise from equal splits land predictably.
   const selectedIds = members.filter((m) => selected.has(m.id)).map((m) => m.id);
 
   // Recomputed every render: it's a handful of integer ops, cheaper than memo bookkeeping.
@@ -89,7 +105,7 @@ function ExpenseFormBody({
       const raw = exactStrs[m.id]?.trim();
       if (!raw) continue;
       const p = parseRupees(raw);
-      if (p === null) bad.push(m.name);
+      if (p === null) bad.push(view.nameOf(m.id));
       else parsed[m.id] = p;
     }
     const exact = checkExactSplit(total, parsed);
@@ -122,8 +138,14 @@ function ExpenseFormBody({
       return;
     }
     const desc = description.trim() || 'Untitled expense';
-    addExpense({ groupId: view.group.id, description: desc, amount, paidBy, splitMode: mode, shares });
-    toast(`Added "${desc}" · ${formatINR(amount)}`);
+    const input = { description: desc, amount, paidBy, splitMode: mode, shares };
+    if (editing) {
+      updateExpense(view.group, editing, input);
+      toast(`Saved "${desc}"`);
+    } else {
+      addExpense(view.group, input);
+      toast(`Added "${desc}" · ${formatINR(amount)}`);
+    }
     onDone();
   };
 
@@ -137,7 +159,7 @@ function ExpenseFormBody({
 
   return (
     <form id="expense-form" onSubmit={submit} className="space-y-6" noValidate>
-      {members.length === 1 && (
+      {members.length === 1 && onManageMembers && (
         <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
           <span className="flex-1 text-muted">It's just you in this group so far.</span>
           <button type="button" className={btn.small} onClick={onManageMembers}>
@@ -162,7 +184,7 @@ function ExpenseFormBody({
             inputMode="decimal"
             enterKeyHint="next"
             placeholder="0"
-            autoFocus
+            autoFocus={!editing}
             autoComplete="off"
             // Grow with the typed value so the ₹ sign hugs the number.
             style={{ width: `${Math.max(amountStr.length, 1) + 0.5}ch` }}
@@ -211,7 +233,7 @@ function ExpenseFormBody({
               className={chip(paidBy === m.id)}
               onClick={() => setPaidBy(m.id)}
             >
-              {m.name}
+              {view.nameOf(m.id)}
             </button>
           ))}
         </div>
@@ -255,7 +277,7 @@ function ExpenseFormBody({
                     onClick={() => toggle(m.id)}
                   >
                     {on && <Check className="size-3.5" />}
-                    {m.name}
+                    {view.nameOf(m.id)}
                   </button>
                 );
               })}
@@ -276,9 +298,9 @@ function ExpenseFormBody({
             <ul className="space-y-2">
               {members.map((m) => (
                 <li key={m.id} className="flex items-center gap-3">
-                  <Avatar id={m.id} name={m.name} size="sm" />
+                  <Avatar id={m.id} name={view.fullNameOf(m.id)} size="sm" />
                   <label htmlFor={`exact-${m.id}`} className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {m.name}
+                    {view.nameOf(m.id)}
                   </label>
                   <div className="relative w-32">
                     <span className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted">₹</span>

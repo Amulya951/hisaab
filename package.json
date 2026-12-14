@@ -6,20 +6,25 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:emu": "npx --yes firebase-tools@15 emulators:exec --project demo-hisaab --only auth,firestore \"vite\"",
+    "emulators": "npx --yes firebase-tools@15 emulators:start --project demo-hisaab --only auth,firestore",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:rules": "npx --yes firebase-tools@15 emulators:exec --project demo-hisaab --only firestore \"vitest run -c vitest.rules.config.ts\"",
     "icons": "node scripts/generate-icons.mjs"
   },
   "dependencies": {
+    "firebase": "^13.5.0",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

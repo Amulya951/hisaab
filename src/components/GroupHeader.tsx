@@ -1,5 +1,4 @@
-import { Copy, MoreHorizontal, Users } from 'lucide-react';
-import { ME_ID } from '../types';
+import { Copy, MoreHorizontal, UserPlus } from 'lucide-react';
 import { formatINR } from '../lib/money';
 import { totalSpent } from '../lib/balances';
 import type { GroupView } from '../store/useGroupView';
@@ -16,7 +15,7 @@ interface Props {
 /** Top card for the active group: my overall position + quick actions. */
 export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props) {
   const { group, activeMembers, entries, balances } = view;
-  const mine = balances[ME_ID] ?? 0;
+  const mine = balances[view.meId] ?? 0;
   const spent = totalSpent(entries);
 
   return (
@@ -32,6 +31,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
           <p className="text-sm text-muted">
             {activeMembers.length} {activeMembers.length === 1 ? 'person' : 'people'}
             {spent > 0 && <> · {formatINR(spent)} spent</>}
+            {!view.isHost && <> · host: {view.fullNameOf(group.hostMemberId)}</>}
           </p>
         </div>
         <button type="button" className={cx(btn.icon, '-mt-1 -mr-2')} onClick={onOptions} aria-label="Group options">
@@ -54,19 +54,19 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
       </div>
 
       <div className="relative mt-5 grid grid-cols-2 gap-2">
-        <button type="button" onClick={onMembers} className={btn.small} aria-label="Manage members">
+        <button type="button" onClick={onMembers} className={btn.small} aria-label="Members and invites">
           {activeMembers.length > 1 ? (
             <span className="flex -space-x-2" aria-hidden>
               {activeMembers.slice(0, 3).map((m) => (
                 <span key={m.id} className="rounded-full ring-2 ring-surface-2">
-                  <Avatar id={m.id} name={m.name} size="xs" />
+                  <Avatar id={m.id} name={view.fullNameOf(m.id)} size="xs" />
                 </span>
               ))}
             </span>
           ) : (
-            <Users className="size-4" />
+            <UserPlus className="size-4" />
           )}
-          <span>Members</span>
+          <span>{activeMembers.length > 1 ? 'Members' : 'Invite'}</span>
         </button>
         <button type="button" onClick={onCopySummary} className={btn.small} disabled={entries.length === 0}>
           <Copy className="size-4" /> <span>Copy summary</span>

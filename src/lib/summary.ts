@@ -15,7 +15,7 @@ export interface SummaryInput {
  * WhatsApp renders *text* as bold and _text_ as italics.
  */
 export function buildSummaryText({ group, entries, balances, transfers, nameOf }: SummaryInput): string {
-  const expenseCount = entries.filter((e) => e.kind === 'expense').length;
+  const expenseCount = entries.filter((e) => e.kind === 'expense' && !e.deleted).length;
   const lines: string[] = [
     `*${group.name}* · Hisaab`,
     `Total spent: ${formatINR(totalSpent(entries))} (${expenseCount} ${expenseCount === 1 ? 'expense' : 'expenses'})`,
@@ -34,7 +34,7 @@ export function buildSummaryText({ group, entries, balances, transfers, nameOf }
     for (const m of visible) {
       const b = balances[m.id] ?? 0;
       const status = b > 0 ? `gets back ${formatINR(b)}` : b < 0 ? `owes ${formatINR(-b)}` : 'settled up';
-      lines.push(`• ${m.name}: ${status}`);
+      lines.push(`• ${nameOf(m.id)}: ${status}`);
     }
   }
 

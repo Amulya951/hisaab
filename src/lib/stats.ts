@@ -1,4 +1,4 @@
-import { ME_ID, type Entry, type Paise } from '../types';
+import type { Entry, Paise } from '../types';
 
 /**
  * v2 (scaffolded): data for the monthly spending chart.
@@ -9,10 +9,10 @@ import { ME_ID, type Entry, type Paise } from '../types';
  *
  * @returns months in ascending order, e.g. [{ month: '2026-11', paise: 30000 }]
  */
-export function myMonthlyShare(entries: readonly Entry[], meId: string = ME_ID): { month: string; paise: Paise }[] {
+export function myMonthlyShare(entries: readonly Entry[], meId: string): { month: string; paise: Paise }[] {
   const byMonth = new Map<string, Paise>();
   for (const e of entries) {
-    if (e.kind !== 'expense') continue;
+    if (e.kind !== 'expense' || e.deleted) continue;
     const share = e.shares[meId] ?? 0;
     if (share === 0) continue;
     const d = new Date(e.createdAt);

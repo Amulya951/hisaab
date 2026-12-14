@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { useHisaab } from '../store/useHisaab';
+import { createGroup, renameGroup } from '../firebase/actions';
+import { usePrefs } from '../store/usePrefs';
+import type { Group } from '../types';
 import { Sheet } from './ui/Sheet';
 import { toast } from './ui/Toast';
 import { btn, chip, input, label } from './ui/styles';
@@ -8,9 +10,9 @@ const SUGGESTIONS = ['🏠 PG', '🏖️ Goa trip', '🍱 Office lunch', '🎉 P
 
 type Props =
   | { mode: 'create'; open: boolean; onClose: () => void; initialName?: string }
-  | { mode: 'rename'; open: boolean; onClose: () => void; groupId: string; initialName: string };
+  | { mode: 'rename'; open: boolean; onClose: () => void; group: Group };
 
-/** Create a group (optionally with friends in one go) or rename an existing one. */
+/** Create a group (optionally with friends in one go) or rename an existing one (host only). */
 export function GroupFormSheet(props: Props) {
   return (
     <Sheet
@@ -29,9 +31,8 @@ export function GroupFormSheet(props: Props) {
 }
 
 function GroupForm(props: Props) {
-  const createGroup = useHisaab((s) => s.createGroup);
-  const renameGroup = useHisaab((s) => s.renameGroup);
-  const [name, setName] = useState(props.initialName ?? '');
+  const setActiveGroup = usePrefs((s) => s.setActiveGroup);
+  const [name, setName] = useState(props.mode === 'create' ? (props.initialName ?? '') : props.group.name);
   const [friends, setFriends] = useState('');
   const [error, setError] = useState('');
 
@@ -44,10 +45,10 @@ function GroupForm(props: Props) {
     if (props.mode === 'create') {
       // "Rahul, Priya and Amit" → ["Rahul", "Priya", "Amit"]
       const names = friends.split(/,|\band\b|\n/i).map((s) => s.trim()).filter(Boolean);
-      createGroup(name, names);
+      setActiveGroup(createGroup(name, names));
       toast(`Created "${name.trim()}"`);
     } else {
-      renameGroup(props.groupId, name);
+      renameGroup(props.group, name);
     }
     props.onClose();
   };
@@ -96,7 +97,10 @@ function GroupForm(props: Props) {
             placeholder="Rahul, Priya, Amit"
             autoComplete="off"
           />
-          <p className="mt-2 text-xs text-muted">Separate names with commas. You're added automatically as "Me".</p>
+          <p className="mt-2 text-xs text-muted">
+            Separate names with commas. You're added automatically as the host. You can split with friends right away
+            and send each of them an invite link later.
+          </p>
         </div>
       )}
     </form>

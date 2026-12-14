@@ -5,17 +5,22 @@
  */
 export type Paise = number;
 
-/** "Me" is a fixed member id present in every group; it can never be removed. */
-export const ME_ID = 'me';
-
+/**
+ * A person in a group. Expenses refer to people by this `id`, never by
+ * account, so you can split with friends before (or without) them joining.
+ * When someone joins through a personal invite link, their account `uid` is
+ * attached to their existing spot and all past expenses become theirs.
+ */
 export interface Member {
   id: string;
+  /** Name the host typed. Joined members are shown with their profile name instead. */
   name: string;
-  /**
-   * Soft-removed: hidden from new expenses, but kept so old expenses that
-   * mention this person still render with their name.
-   */
-  removed?: boolean;
+  /** Firebase account id once this person has joined, otherwise null. */
+  uid: string | null;
+  /** Soft-removed: hidden from new expenses, kept so history still renders. */
+  removed: boolean;
+  /** Stable display order (Firestore maps don't keep insertion order). */
+  order: number;
   /** v2: UPI VPA (e.g. "rahul@okaxis") used to build settle-up payment links. */
   upiId?: string;
 }
@@ -23,16 +28,38 @@ export interface Member {
 export interface Group {
   id: string;
   name: string;
+  /** Account that created the group; the only one who can manage it. */
+  hostUid: string;
+  hostMemberId: string;
+  /** Accounts that can see this group (mirrors members[].uid of joined people). */
+  memberUids: string[];
+  /** Sorted by `order`. */
   members: Member[];
+  /** Secret token for the shareable "join this group" link. */
+  inviteToken: string;
   createdAt: number;
+  updatedAt: number;
 }
 
 export type SplitMode = 'equal' | 'exact';
 
-export interface Expense {
-  kind: 'expense';
+/** Bookkeeping shared by expenses and payments. Optional so pure lib/ code and tests can omit it. */
+interface EntryMeta {
   id: string;
   groupId: string;
+  createdAt: number;
+  /** Account (uid) that added it. Only they, or the host, may edit/remove it. */
+  createdBy?: string;
+  updatedAt?: number;
+  updatedBy?: string;
+  /** Removed entries are kept (soft delete) so nothing silently disappears. */
+  deleted?: boolean;
+  deletedAt?: number | null;
+  deletedBy?: string | null;
+}
+
+export interface Expense extends EntryMeta {
+  kind: 'expense';
   description: string;
   /** Total paid, in paise. */
   amount: Paise;
@@ -44,22 +71,18 @@ export interface Expense {
    * omitted. Invariant: the values always sum to exactly `amount`.
    */
   shares: Record<string, Paise>;
-  createdAt: number;
   /** v2: category id from lib/categories. */
   category?: string;
   /** v2: original foreign-currency amount; `amount` is always the INR value. */
   foreign?: { currency: string; amount: number; rate: number };
 }
 
-/** A recorded repayment: `from` handed `amount` to `to`. */
-export interface Settlement {
+/** A recorded repayment: `from` handed `amount` to `to` (member ids). */
+export interface Settlement extends EntryMeta {
   kind: 'settlement';
-  id: string;
-  groupId: string;
   from: string;
   to: string;
   amount: Paise;
-  createdAt: number;
 }
 
 export type Entry = Expense | Settlement;
@@ -69,4 +92,23 @@ export interface Transfer {
   from: string;
   to: string;
   amount: Paise;
+}
+
+/** Public profile, readable by people you share a group with. Email is never stored here. */
+export interface Profile {
+  uid: string;
+  name: string;
+  /** Small inline JPEG data URL, or null. */
+  photo: string | null;
+}
+
+/** An invite link. Personal links (memberId set) claim one specific person, once. */
+export interface Invite {
+  token: string;
+  groupId: string;
+  groupName: string;
+  memberId: string | null;
+  memberName: string | null;
+  createdBy: string;
+  createdAt: number;
 }

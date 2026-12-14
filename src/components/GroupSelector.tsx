@@ -1,12 +1,13 @@
 import { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
-import { useHisaab } from '../store/useHisaab';
+import { useCloud } from '../store/useCloud';
+import { usePrefs } from '../store/usePrefs';
 import { chip, cx } from './ui/styles';
 
 /** Horizontally scrolling group chips. Tap to switch, "+ New group" to create. */
 export function GroupSelector({ activeId, onNewGroup }: { activeId: string; onNewGroup: () => void }) {
-  const groups = useHisaab((s) => s.groups);
-  const setActiveGroup = useHisaab((s) => s.setActiveGroup);
+  const groups = useCloud((s) => s.groups);
+  const setActiveGroup = usePrefs((s) => s.setActiveGroup);
   const activeRef = useRef<HTMLButtonElement>(null);
 
   // Keep the selected chip visible, e.g. right after creating a group at the end of the row.

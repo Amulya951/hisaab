@@ -80,8 +80,8 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
             const b = balances[m.id] ?? 0;
             return (
               <li key={m.id} className="flex items-center gap-3 px-4 py-3">
-                <Avatar id={m.id} name={m.name} />
-                <span className="min-w-0 flex-1 truncate font-medium">{m.name}</span>
+                <Avatar id={m.id} name={view.fullNameOf(m.id)} />
+                <span className="min-w-0 flex-1 truncate font-medium">{view.nameOf(m.id)}</span>
                 <span className={cx('text-right text-sm', b > 0 ? 'text-pos' : b < 0 ? 'text-neg' : 'text-muted')}>
                   {b === 0 ? (
                     'settled up'

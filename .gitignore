@@ -9,3 +9,8 @@ dev-dist
 
 .vercel
 .env*
+!.env.example
+
+# Firebase emulator / CLI logs
+*-debug.log
+.firebase

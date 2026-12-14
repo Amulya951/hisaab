@@ -1,9 +1,21 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Check, Pencil, UserPlus, X } from 'lucide-react';
-import { ME_ID, type Member } from '../types';
+import { Check, Copy, Link2, Pencil, RotateCcw, Share2, UserPlus, X } from 'lucide-react';
+import type { Member } from '../types';
 import { formatINR } from '../lib/money';
-import { useHisaab } from '../store/useHisaab';
+import { inviteMessage } from '../lib/invite';
+import {
+  addMember,
+  createPersonalInvite,
+  groupInviteUrl,
+  removeMember,
+  renameMember,
+  resetGroupInvite,
+  writeErrorMessage,
+} from '../firebase/actions';
+import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
+import { copyText } from '../utils/clipboard';
+import { shareText } from '../utils/share';
 import { Sheet } from './ui/Sheet';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { Avatar } from './ui/Avatar';
@@ -18,10 +30,15 @@ export function MembersSheet({ open, onClose, view }: { open: boolean; onClose: 
   );
 }
 
+async function shareInvite(text: string) {
+  const res = await shareText(text);
+  if (res === 'copied') toast('Invite copied. Paste it in WhatsApp 📋');
+  else if (res === 'failed') toast("Couldn't copy on this browser");
+}
+
 function MembersEditor({ view }: { view: GroupView }) {
-  const { group, activeMembers, balances } = view;
-  const addMember = useHisaab((s) => s.addMember);
-  const removeMember = useHisaab((s) => s.removeMember);
+  const { group, activeMembers, balances, isHost } = view;
+  const allEntries = useCloud((s) => s.entries[group.id]);
 
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -30,7 +47,7 @@ function MembersEditor({ view }: { view: GroupView }) {
 
   const add = (e: FormEvent) => {
     e.preventDefault();
-    const res = addMember(group.id, name);
+    const res = addMember(group, name);
     if (res.ok) {
       setName('');
       setError('');
@@ -42,39 +59,50 @@ function MembersEditor({ view }: { view: GroupView }) {
 
   const confirmRemove = () => {
     if (!toRemove) return;
-    const res = removeMember(group.id, toRemove.id);
-    toast(res.ok ? `Removed ${toRemove.name}` : res.reason);
+    const res = removeMember(group, toRemove.id, allEntries ?? view.entries);
+    toast(res.ok ? `Removed ${view.fullNameOf(toRemove.id)}` : res.reason);
     setToRemove(null);
   };
 
+  const removing = toRemove ? { name: view.fullNameOf(toRemove.id), joined: view.hasJoined(toRemove.id) } : null;
+
   return (
     <>
-      <form onSubmit={add} className="flex gap-2">
-        <input
-          ref={inputRef}
-          className={input}
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setError('');
-          }}
-          placeholder="Add a friend's name"
-          aria-label="Friend's name"
-          maxLength={30}
-          autoComplete="off"
-          autoFocus={activeMembers.length === 1}
-        />
-        <button type="submit" className={cx(btn.primary, 'px-4')} aria-label="Add member" disabled={!name.trim()}>
-          <UserPlus className="size-5" />
-        </button>
-      </form>
-      {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+      <GroupLinkCard view={view} />
+
+      {isHost && (
+        <>
+          <form onSubmit={add} className="mt-5 flex gap-2">
+            <input
+              ref={inputRef}
+              className={input}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setError('');
+              }}
+              placeholder="Add someone by name"
+              aria-label="Name of the person to add"
+              maxLength={30}
+              autoComplete="off"
+            />
+            <button type="submit" className={cx(btn.primary, 'px-4')} aria-label="Add person" disabled={!name.trim()}>
+              <UserPlus className="size-5" />
+            </button>
+          </form>
+          {error && <p className="mt-2 text-sm text-danger">{error}</p>}
+          <p className="mt-2 text-xs text-muted">
+            You can split with people before they join. Tap <strong>Invite</strong> next to someone to send them their
+            own link, so their expenses so far become theirs.
+          </p>
+        </>
+      )}
 
       <ul className="mt-4 divide-y divide-line">
         {activeMembers.map((m) => (
           <MemberRow
             key={m.id}
-            groupId={group.id}
+            view={view}
             member={m}
             balance={balances[m.id] ?? 0}
             onRemove={() => {
@@ -82,7 +110,7 @@ function MembersEditor({ view }: { view: GroupView }) {
               // Check up front so we don't ask "are you sure?" only to refuse.
               if (b !== 0) {
                 const what = b > 0 ? `is owed ${formatINR(b)}` : `owes ${formatINR(-b)}`;
-                toast(`${m.name} still ${what}. Settle up first.`);
+                toast(`${view.fullNameOf(m.id)} still ${what}. Settle up first.`);
               } else {
                 setToRemove(m);
               }
@@ -91,16 +119,20 @@ function MembersEditor({ view }: { view: GroupView }) {
         ))}
       </ul>
 
-      {activeMembers.length === 1 && (
-        <p className="mt-4 rounded-2xl bg-surface-2 p-4 text-sm text-muted">
-          👋 Add the people you split with: flatmates, trip buddies, the office lunch gang.
+      {!isHost && (
+        <p className="mt-4 rounded-2xl bg-surface-2 p-3 text-xs text-muted">
+          Only the host, {view.fullNameOf(group.hostMemberId)}, can add, rename or remove people.
         </p>
       )}
 
       <ConfirmDialog
-        open={toRemove !== null}
-        title={`Remove ${toRemove?.name ?? ''}?`}
-        message="They'll be hidden from new expenses. Past expenses keep their name, and adding them again later restores them."
+        open={removing !== null}
+        title={`Remove ${removing?.name ?? ''}?`}
+        message={
+          removing?.joined
+            ? `${removing.name} will lose access to this group. Past expenses keep their name.`
+            : "They'll be hidden from new expenses. Past expenses keep their name, and adding them again later restores them."
+        }
         confirmLabel="Remove"
         onConfirm={confirmRemove}
         onCancel={() => setToRemove(null)}
@@ -109,27 +141,108 @@ function MembersEditor({ view }: { view: GroupView }) {
   );
 }
 
+/** The group's shareable link. Anyone in the group can share it; only the host can reset it. */
+function GroupLinkCard({ view }: { view: GroupView }) {
+  const { group, isHost } = view;
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const url = groupInviteUrl(group);
+
+  const reset = async () => {
+    setConfirmReset(false);
+    setResetting(true);
+    try {
+      await resetGroupInvite(group);
+      toast('New link ready. The old one no longer works.');
+    } catch (err) {
+      toast(writeErrorMessage(err));
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl bg-surface-2/70 p-4">
+      <p className="flex items-center gap-2 font-semibold">
+        <Link2 className="size-4 text-pos" /> Invite with a link
+      </p>
+      <p className="mt-1 text-sm text-muted">Anyone with this link can join "{group.name}" after creating an account.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={btn.smallAccent}
+          onClick={() => shareInvite(inviteMessage({ groupName: group.name, url }))}
+          disabled={resetting}
+        >
+          <Share2 className="size-4" /> Share
+        </button>
+        <button
+          type="button"
+          className={btn.small}
+          disabled={resetting}
+          onClick={async () => toast((await copyText(url)) ? 'Link copied' : "Couldn't copy on this browser")}
+        >
+          <Copy className="size-4" /> Copy link
+        </button>
+        {isHost && (
+          <button type="button" className={btn.small} onClick={() => setConfirmReset(true)} disabled={resetting}>
+            <RotateCcw className="size-4" /> {resetting ? 'Resetting…' : 'Reset'}
+          </button>
+        )}
+      </div>
+
+      <ConfirmDialog
+        open={confirmReset}
+        title="Reset the invite link?"
+        message="The current link stops working, so nobody new can join with it. People already in the group stay."
+        confirmLabel="Reset link"
+        onConfirm={reset}
+        onCancel={() => setConfirmReset(false)}
+      />
+    </div>
+  );
+}
+
 function MemberRow({
-  groupId,
+  view,
   member,
   balance,
   onRemove,
 }: {
-  groupId: string;
+  view: GroupView;
   member: Member;
   balance: number;
   onRemove: () => void;
 }) {
-  const renameMember = useHisaab((s) => s.renameMember);
+  const { group, isHost } = view;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(member.name);
-  const isMe = member.id === ME_ID;
+  const [personalLink, setPersonalLink] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const isMe = member.id === view.meId;
+  const isGroupHost = member.id === group.hostMemberId;
+  const joined = view.hasJoined(member.id);
+  const displayName = view.fullNameOf(member.id);
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    const res = renameMember(groupId, member.id, draft);
+    const res = renameMember(group, member.id, draft);
     if (res.ok) setEditing(false);
     else toast(res.reason);
+  };
+
+  // Creating the link needs the server, so it's a separate tap from sharing:
+  // phones only allow the share sheet straight after a tap.
+  const makeLink = async () => {
+    setCreating(true);
+    try {
+      setPersonalLink(await createPersonalInvite(group, member));
+    } catch (err) {
+      toast(writeErrorMessage(err));
+    } finally {
+      setCreating(false);
+    }
   };
 
   if (editing) {
@@ -164,24 +277,75 @@ function MemberRow({
   }
 
   return (
-    <li className="flex items-center gap-3 py-2.5">
-      <Avatar id={member.id} name={member.name} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">
-          {member.name} {isMe && <span className="text-xs font-normal text-muted">(you)</span>}
-        </p>
-        <p className={cx('text-xs', balance > 0 ? 'text-pos' : balance < 0 ? 'text-neg' : 'text-muted')}>
-          {balance > 0 ? `gets back ${formatINR(balance)}` : balance < 0 ? `owes ${formatINR(-balance)}` : 'settled up'}
-        </p>
+    <li className="py-2.5">
+      <div className="flex items-center gap-3">
+        <Avatar id={member.id} name={displayName} />
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-center gap-1.5 font-medium">
+            <span className="truncate">{displayName}</span>
+            {isMe && <Badge>You</Badge>}
+            {isGroupHost && <Badge tone="accent">Host</Badge>}
+          </p>
+          <p className="truncate text-xs">
+            <span className={balance > 0 ? 'text-pos' : balance < 0 ? 'text-neg' : 'text-muted'}>
+              {balance > 0 ? `gets back ${formatINR(balance)}` : balance < 0 ? `owes ${formatINR(-balance)}` : 'settled up'}
+            </span>
+            {!joined && <span className="text-muted"> · not joined</span>}
+          </p>
+        </div>
+        {isHost && !joined && (
+          <>
+            <button type="button" className={btn.small} onClick={makeLink} disabled={creating}>
+              {creating ? '…' : 'Invite'}
+            </button>
+            <button type="button" className={btn.icon} onClick={() => setEditing(true)} aria-label={`Rename ${member.name}`}>
+              <Pencil className="size-4" />
+            </button>
+          </>
+        )}
+        {isHost && !isGroupHost && (
+          <button type="button" className={btn.icon} onClick={onRemove} aria-label={`Remove ${displayName}`}>
+            <X className="size-5" />
+          </button>
+        )}
       </div>
-      <button type="button" className={btn.icon} onClick={() => setEditing(true)} aria-label={`Rename ${member.name}`}>
-        <Pencil className="size-4" />
-      </button>
-      {!isMe && (
-        <button type="button" className={btn.icon} onClick={onRemove} aria-label={`Remove ${member.name}`}>
-          <X className="size-5" />
-        </button>
+
+      {personalLink && (
+        <div className="animate-fade mt-2 ml-12 rounded-2xl bg-surface-2/70 p-3 text-sm">
+          <p className="text-muted">
+            Link for <strong className="text-ink">{member.name}</strong> only. It works once.
+          </p>
+          <div className="mt-2 flex gap-2">
+            <button
+              type="button"
+              className={btn.smallAccent}
+              onClick={() => shareInvite(inviteMessage({ groupName: group.name, url: personalLink, forName: member.name }))}
+            >
+              <Share2 className="size-4" /> Share
+            </button>
+            <button
+              type="button"
+              className={btn.small}
+              onClick={async () => toast((await copyText(personalLink)) ? 'Link copied' : "Couldn't copy on this browser")}
+            >
+              <Copy className="size-4" /> Copy link
+            </button>
+          </div>
+        </div>
       )}
     </li>
+  );
+}
+
+function Badge({ children, tone = 'default' }: { children: string; tone?: 'default' | 'accent' }) {
+  return (
+    <span
+      className={cx(
+        'shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide',
+        tone === 'accent' ? 'bg-accent/20 text-pos' : 'bg-surface-2 text-muted',
+      )}
+    >
+      {children}
+    </span>
   );
 }

@@ -1,6 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
-import { useHisaab } from './store/useHisaab';
+import { isConfigured } from './firebase/app';
+import { deleteGroup, writeErrorMessage } from './firebase/actions';
+import { useCloud } from './store/useCloud';
+import { usePrefs } from './store/usePrefs';
 import { useActiveGroupView } from './store/useGroupView';
 import { buildSummaryText } from './lib/summary';
 import { copyText } from './utils/clipboard';
@@ -12,30 +15,70 @@ import { MembersSheet } from './components/MembersSheet';
 import { ExpenseForm } from './components/ExpenseForm';
 import { BalancesList } from './components/BalancesList';
 import { HistoryList } from './components/HistoryList';
+import { ProfileSheet } from './components/ProfileSheet';
+import { JoinSheet } from './components/JoinSheet';
+import { AuthScreen } from './components/AuthScreen';
+import { VerifyEmailScreen } from './components/VerifyEmailScreen';
+import { SetupNeeded, Splash } from './components/StatusScreens';
+import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Toaster, toast } from './components/ui/Toast';
-import { AvatarTones } from './components/ui/Avatar';
+import { AvatarContext, type AvatarInfo } from './components/ui/Avatar';
 import { btn, chip, cx } from './components/ui/styles';
 
-type Tab = 'balances' | 'history';
-type OpenSheet = null | 'expense' | 'members' | 'newGroup' | 'renameGroup' | 'groupOptions' | 'deleteGroup';
-
 export default function App() {
-  const theme = useHisaab((s) => s.theme);
-  const deleteGroup = useHisaab((s) => s.deleteGroup);
-  const view = useActiveGroupView();
-
-  const [tab, setTab] = useState<Tab>('balances');
-  const [sheet, setSheet] = useState<OpenSheet>(null);
-  const [newGroupName, setNewGroupName] = useState('');
-  const close = () => setSheet(null);
+  const theme = usePrefs((s) => s.theme);
 
   // Keep <html class="dark"> and the mobile browser chrome colour in sync with the toggle.
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#06110d' : '#f2f5f3');
   }, [theme]);
+
+  return (
+    <>
+      <Gate />
+      <Toaster />
+    </>
+  );
+}
+
+/** Signed out → sign in; email not verified → verify; otherwise the app. */
+function Gate() {
+  const status = useCloud((s) => s.status);
+  if (!isConfigured) return <SetupNeeded />;
+  if (status === 'loading') return <Splash />;
+  if (status === 'signedOut') return <AuthScreen />;
+  if (status === 'unverified') return <VerifyEmailScreen />;
+  return <Home />;
+}
+
+type Tab = 'balances' | 'history';
+type OpenSheet =
+  | null
+  | 'expense'
+  | 'members'
+  | 'newGroup'
+  | 'renameGroup'
+  | 'groupOptions'
+  | 'deleteGroup'
+  | 'profile';
+
+function Home() {
+  const groupsLoaded = useCloud((s) => s.groupsLoaded);
+  const view = useActiveGroupView();
+
+  const [tab, setTab] = useState<Tab>('balances');
+  const [sheet, setSheet] = useState<OpenSheet>(null);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const close = () => setSheet(null);
+
+  const avatarInfo = useMemo<AvatarInfo>(
+    () => (view ? { tones: view.tones, meId: view.meId, photoOf: view.photoOf } : { tones: {}, meId: null, photoOf: () => null }),
+    [view],
+  );
 
   const openNewGroup = (preset = '') => {
     setNewGroupName(preset);
@@ -44,17 +87,42 @@ export default function App() {
 
   const copySummary = async () => {
     if (!view) return;
-    const ok = await copyText(buildSummaryText(view));
+    // Real names (not "You"): this text is pasted for other people to read.
+    const ok = await copyText(buildSummaryText({ ...view, nameOf: view.fullNameOf }));
     toast(ok ? 'Summary copied. Paste it in WhatsApp 📋' : "Couldn't copy on this browser");
   };
 
+  const removeGroup = async () => {
+    if (!view) return;
+    const { group } = view;
+    close();
+    setDeleting(true);
+    toast(`Deleting "${group.name}"…`);
+    try {
+      await deleteGroup(group);
+      toast(`Deleted "${group.name}"`);
+      setTab('balances');
+    } catch (err) {
+      toast(writeErrorMessage(err));
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <AvatarTones.Provider value={view?.tones ?? {}}>
+    <AvatarContext.Provider value={avatarInfo}>
       <div className="min-h-dvh pb-32">
-        <Header />
+        <Header onProfile={() => setSheet('profile')} />
 
         <main className="mx-auto max-w-xl">
-          {view ? (
+          <OfflineBanner />
+          <MigrateBanner />
+
+          {!groupsLoaded ? (
+            <p className="px-6 pt-16 text-center text-sm text-muted" role="status">
+              Loading your groups…
+            </p>
+          ) : view ? (
             <>
               <GroupSelector activeId={view.group.id} onNewGroup={() => openNewGroup()} />
               <GroupHeader
@@ -64,15 +132,15 @@ export default function App() {
                 onOptions={() => setSheet('groupOptions')}
               />
 
-              {/* Nudge to add friends: a group with only "Me" can't split anything */}
+              {/* Nudge to invite friends: a group with only you can't split anything */}
               {view.activeMembers.length === 1 && (
                 <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-dashed border-line p-3 text-sm">
                   <span className="text-xl" aria-hidden>
                     👥
                   </span>
-                  <span className="flex-1 text-muted">Add friends to start splitting.</span>
+                  <span className="flex-1 text-muted">Invite friends to start splitting.</span>
                   <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
-                    Add friends
+                    Invite
                   </button>
                 </div>
               )}
@@ -110,7 +178,9 @@ export default function App() {
             <Welcome onCreate={openNewGroup} />
           )}
 
-          <p className="px-6 pt-10 text-center text-xs text-muted/80">Your data stays on this device. No account, no paywall.</p>
+          <p className="px-6 pt-10 text-center text-xs text-muted/80">
+            Synced to your account and shared with your group. Free, no paywall.
+          </p>
         </main>
 
         {/* Floating "Add expense", the most common action, within thumb reach */}
@@ -130,6 +200,8 @@ export default function App() {
 
         {/* ---- Sheets ---- */}
         <GroupFormSheet mode="create" open={sheet === 'newGroup'} onClose={close} initialName={newGroupName} />
+        <ProfileSheet open={sheet === 'profile'} onClose={close} />
+        <JoinSheet />
 
         {view && (
           <>
@@ -140,25 +212,28 @@ export default function App() {
               onManageMembers={() => setSheet('members')}
             />
             <MembersSheet open={sheet === 'members'} onClose={close} view={view} />
-            <GroupFormSheet
-              mode="rename"
-              open={sheet === 'renameGroup'}
-              onClose={close}
-              groupId={view.group.id}
-              initialName={view.group.name}
-            />
+            {view.isHost && <GroupFormSheet mode="rename" open={sheet === 'renameGroup'} onClose={close} group={view.group} />}
 
             <Sheet open={sheet === 'groupOptions'} onClose={close} title={view.group.name}>
               <div className="-mx-2 flex flex-col">
-                <OptionRow icon={<Pencil className="size-5" />} label="Rename group" onClick={() => setSheet('renameGroup')} />
-                <OptionRow icon={<Users className="size-5" />} label="Manage members" onClick={() => setSheet('members')} />
-                <OptionRow
-                  icon={<Trash2 className="size-5" />}
-                  label="Delete group"
-                  danger
-                  onClick={() => setSheet('deleteGroup')}
-                />
+                {view.isHost && (
+                  <OptionRow icon={<Pencil className="size-5" />} label="Rename group" onClick={() => setSheet('renameGroup')} />
+                )}
+                <OptionRow icon={<Users className="size-5" />} label="Members & invites" onClick={() => setSheet('members')} />
+                {view.isHost && (
+                  <OptionRow
+                    icon={<Trash2 className="size-5" />}
+                    label={deleting ? 'Deleting…' : 'Delete group'}
+                    danger
+                    onClick={() => !deleting && setSheet('deleteGroup')}
+                  />
+                )}
               </div>
+              {!view.isHost && (
+                <p className="mt-3 px-1 text-xs text-muted">
+                  Only the host, {view.fullNameOf(view.group.hostMemberId)}, can rename or delete this group.
+                </p>
+              )}
             </Sheet>
 
             <ConfirmDialog
@@ -166,26 +241,19 @@ export default function App() {
               title={`Delete "${view.group.name}"?`}
               message={
                 <>
-                  This permanently deletes the group and all{' '}
+                  This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
                   <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
-                  undone.
+                  undone. Tip: download a backup from your account first.
                 </>
               }
               confirmLabel="Delete group"
-              onConfirm={() => {
-                toast(`Deleted "${view.group.name}"`);
-                deleteGroup(view.group.id);
-                setTab('balances');
-                close();
-              }}
+              onConfirm={removeGroup}
               onCancel={() => setSheet('groupOptions')}
             />
           </>
         )}
-
-        <Toaster />
       </div>
-    </AvatarTones.Provider>
+    </AvatarContext.Provider>
   );
 }
 
@@ -228,7 +296,8 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
       />
       <h2 className="mt-6 text-2xl font-bold tracking-tight">Welcome to Hisaab</h2>
       <p className="mx-auto mt-2 max-w-xs text-muted">
-        Track shared expenses with flatmates, trips and office lunches. Free, private, and no paywall.
+        Track shared expenses with flatmates, trips and office lunches. Everyone in a group adds expenses from their own
+        phone.
       </p>
 
       <button type="button" className={cx(btn.primary, 'mt-8 w-full max-w-xs')} onClick={() => onCreate()}>
@@ -243,6 +312,10 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
           </button>
         ))}
       </div>
+
+      <p className="mx-auto mt-10 max-w-xs text-sm text-muted">
+        Got an invite link from a friend? Open it on this phone and you'll join their group.
+      </p>
     </section>
   );
 }

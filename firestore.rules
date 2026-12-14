@@ -1,0 +1,196 @@
+rules_version = '2';
+
+// Hisaab security rules. The app's UI hides what you can't do, but these
+// rules are what actually enforce it on Google's servers, so a modified
+// client can't bypass them. Tested in rules-tests/firestore.rules.test.ts.
+//
+// Summary
+//   - Every read/write needs a signed-in account with a VERIFIED email, so
+//     nobody can register someone else's email address and act as them.
+//   - You only see groups you belong to.
+//   - Anyone in a group can add expenses/payments (recorded as created by them).
+//   - Only the person who added an entry, or the group host, can edit/remove it.
+//   - Only the host manages the group (rename, delete, add/remove people).
+//   - You can join a group only through an invite link. A personal link claims
+//     one specific "not joined yet" person exactly once; nobody can take over a
+//     spot that already belongs to an account.
+//   - You can only edit your own profile.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function me() { return request.auth.uid; }
+
+    function groupPath(gid) { return /databases/$(database)/documents/groups/$(gid); }
+    function groupData(gid) { return get(groupPath(gid)).data; }
+    function isMember(gid) { return verified() && me() in groupData(gid).memberUids; }
+    function isHost(gid) { return verified() && groupData(gid).hostUid == me(); }
+
+    // Money is integer paise, max ₹10 crore per entry.
+    function isPaise(v) { return v is int && v > 0 && v <= 10000000000; }
+    function isText(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+
+    function validGroup(d) {
+      return d.keys().hasAll(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'lastJoinToken', 'lastJoinMemberId', 'createdAt', 'updatedAt'])
+        && isText(d.name, 60)
+        && d.memberUids is list && d.memberUids.size() <= 50
+        && d.members is map && d.members.size() <= 50
+        && d.hostMemberId in d.members
+        && d.members[d.hostMemberId].uid == d.hostUid
+        && isText(d.inviteToken, 64);
+    }
+
+    function validProfile(d) {
+      return d.keys().hasOnly(['name', 'photo', 'updatedAt'])
+        && isText(d.name, 40)
+        // Photos are small JPEG/WebP data URLs resized on the device (no paid file storage).
+        && (d.photo == null
+            || (d.photo is string && d.photo.size() <= 200000
+                && d.photo.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$')));
+    }
+
+    // ---------- profiles ----------
+    match /users/{userId} {
+      allow get: if verified();
+      allow list: if false;
+      allow create, update: if verified() && userId == me() && validProfile(request.resource.data);
+      allow delete: if false;
+    }
+
+    // ---------- invite links ----------
+    // The document id IS the secret token (random, 128+ bits), so knowing the
+    // link is what lets you read it. Listing all invites is never allowed.
+    match /invites/{token} {
+      allow get: if verified();
+      allow list: if verified() && resource.data.createdBy == me();
+      allow create: if verified()
+        && token.size() >= 20
+        && request.resource.data.keys().hasOnly(['groupId', 'groupName', 'memberId', 'memberName', 'createdBy', 'createdAt'])
+        && request.resource.data.createdBy == me()
+        // getAfter: works when the group is created in the same batch.
+        && getAfter(groupPath(request.resource.data.groupId)).data.hostUid == me()
+        && (request.resource.data.memberId == null
+            || request.resource.data.memberId in getAfter(groupPath(request.resource.data.groupId)).data.members);
+      allow update: if verified() && resource.data.createdBy == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['groupName', 'memberName']);
+      allow delete: if verified() && resource.data.createdBy == me();
+    }
+
+    // ---------- groups ----------
+    match /groups/{gid} {
+      allow get, list: if verified() && me() in resource.data.memberUids;
+
+      allow create: if verified()
+        && validGroup(request.resource.data)
+        && request.resource.data.hostUid == me()
+        && request.resource.data.memberUids == [me()];
+
+      allow update: if validGroup(request.resource.data) && (hostEdit() || joinGroup());
+
+      allow delete: if verified() && resource.data.hostUid == me();
+
+      // The host can rename, add/rename/remove people and remove access,
+      // but can never GRANT access to an account: only the person can join.
+      function hostEdit() {
+        let before = resource.data;
+        let after = request.resource.data;
+        return verified() && before.hostUid == me()
+          && after.hostUid == before.hostUid
+          && after.hostMemberId == before.hostMemberId
+          && after.createdAt == before.createdAt
+          && me() in after.memberUids
+          && after.memberUids.toSet().difference(before.memberUids.toSet()).size() == 0;
+      }
+
+      // Joining via an invite link. The update must name the invite token,
+      // which must belong to this group.
+      function joinGroup() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let inv = get(/databases/$(database)/documents/invites/$(after.lastJoinToken)).data;
+        let memberDiff = after.members.diff(before.members);
+        return verified()
+          && !(me() in before.memberUids)
+          && inv.groupId == gid
+          && after.diff(before).affectedKeys().hasOnly(['members', 'memberUids', 'lastJoinToken', 'lastJoinMemberId', 'updatedAt'])
+          && after.memberUids.size() == before.memberUids.size() + 1
+          && after.memberUids.toSet() == before.memberUids.toSet().union([me()].toSet())
+          && (inv.memberId != null
+                ? claimSlot(before, after, inv.memberId, memberDiff)
+                : addOwnSlot(after, after.lastJoinMemberId, memberDiff));
+      }
+
+      // Personal link: take over exactly that one unclaimed person, once.
+      function claimSlot(before, after, mid, memberDiff) {
+        return memberDiff.affectedKeys() == [mid].toSet()
+          && before.members[mid].uid == null
+          && before.members[mid].removed == false
+          && after.members[mid].diff(before.members[mid]).affectedKeys() == ['uid'].toSet()
+          && after.members[mid].uid == me();
+      }
+
+      // Group link: add exactly one brand-new person, who must be you. The
+      // update names the new spot in lastJoinMemberId (rules can't index sets).
+      function addOwnSlot(after, newId, memberDiff) {
+        return memberDiff.affectedKeys() == [newId].toSet()
+          && memberDiff.addedKeys() == [newId].toSet()
+          && after.members[newId].uid == me()
+          && after.members[newId].removed == false;
+      }
+
+      // ---------- expenses & payments ----------
+      match /entries/{eid} {
+        allow read: if isMember(gid);
+
+        allow create: if isMember(gid)
+          && validEntry(request.resource.data)
+          && request.resource.data.createdBy == me()
+          && request.resource.data.updatedBy == me()
+          && request.resource.data.deleted == false;
+
+        // Edit or remove (soft delete): only whoever added it, or the host.
+        allow update: if isMember(gid)
+          && (resource.data.createdBy == me() || isHost(gid))
+          && validEntry(request.resource.data)
+          && request.resource.data.kind == resource.data.kind
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedBy == me();
+
+        // Hard delete only when the host deletes the whole group.
+        allow delete: if isHost(gid);
+
+        function validEntry(d) {
+          let members = groupData(gid).members;
+          return d.groupId == gid
+            && isPaise(d.amount)
+            && d.createdAt is int && d.updatedAt is int
+            && d.deleted is bool
+            && (d.kind == 'expense' ? validExpense(d, members)
+                : (d.kind == 'settlement' && validSettlement(d, members)));
+        }
+
+        function validExpense(d, members) {
+          return d.keys().hasOnly(['kind', 'groupId', 'description', 'amount', 'paidBy', 'splitMode', 'shares',
+                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'deleted', 'deletedAt', 'deletedBy',
+                                   'category', 'foreign'])
+            && isText(d.description, 80)
+            && d.paidBy in members
+            && d.splitMode in ['equal', 'exact']
+            && d.shares is map && d.shares.size() > 0 && d.shares.size() <= 50
+            && d.shares.keys().toSet().difference(members.keys().toSet()).size() == 0;
+        }
+
+        function validSettlement(d, members) {
+          return d.keys().hasOnly(['kind', 'groupId', 'from', 'to', 'amount',
+                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'deleted', 'deletedAt', 'deletedBy'])
+            && d.from in members && d.to in members && d.from != d.to;
+        }
+      }
+    }
+  }
+}

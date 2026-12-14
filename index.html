@@ -20,11 +20,12 @@
 
     <!--
       Apply the saved theme before first paint so light-mode users don't see
-      a dark flash. Reads the same localStorage key the Zustand store uses.
+      a dark flash. Reads the same localStorage key as store/usePrefs.ts
+      (falling back to v1's "hisaab" key before the first run of v2).
     -->
     <script>
       try {
-        var s = JSON.parse(localStorage.getItem('hisaab') || '{}');
+        var s = JSON.parse(localStorage.getItem('hisaab-prefs') || localStorage.getItem('hisaab') || '{}');
         if (s.state && s.state.theme === 'light') {
           document.documentElement.classList.remove('dark');
           document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f2f5f3');
