@@ -119,7 +119,7 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
         {suggested && suggested.amount !== amount && (
           <button
             type="button"
-            className="mt-2 text-sm font-medium text-pos underline-offset-2 hover:underline"
+            className="mt-2 rounded-sm text-sm font-medium text-pos underline-offset-2 transition hover:underline active:opacity-70"
             onClick={() => setAmountStr(paiseToInput(suggested.amount))}
           >
             Use full amount owed: {formatINR(suggested.amount)}

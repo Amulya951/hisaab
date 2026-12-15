@@ -101,7 +101,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
 
       <button
         type="button"
-        className="mx-auto block text-sm font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+        className="mx-auto block rounded-sm text-sm font-medium text-muted underline-offset-2 transition hover:text-ink hover:underline active:opacity-70"
         onClick={() => openSettle(null)}
       >
         Record a different payment

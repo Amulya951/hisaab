@@ -51,6 +51,12 @@ for (const [theme, selector] of [['light', ':root'], ['dark', '.dark']] as const
     text.push(['muted', c('muted'), 'surface-2/70 on surface', over(t['surface-2']!, 0.7, t.surface!)]);
     text.push(['pos at 80%', over(t.pos!, 0.8, t.surface!), 'surface', c('surface')]);
     text.push(['neg at 80%', over(t.neg!, 0.8, t.surface!), 'surface', c('surface')]);
+    // Phase 5: Delete button hover, history row hover and the expanded row's panel.
+    text.push(['danger', c('danger'), 'line (hover)', c('line')]);
+    for (const fg of ['ink', 'muted', 'pos', 'neg']) {
+      text.push([fg, c(fg), 'surface-2/40 on surface', over(t['surface-2']!, 0.4, t.surface!)]);
+      text.push([fg, c(fg), 'surface-2/50 on surface', over(t['surface-2']!, 0.5, t.surface!)]);
+    }
 
     it.each(text)('%s on %s ≥ 4.5:1', (_fg, fg, _bg, bg) => {
       expect(ratio(fg, bg)).toBeGreaterThanOrEqual(4.5);

@@ -69,7 +69,8 @@ export function VerifyEmailScreen() {
 
   return (
     <AuthLayout subtitle="One last step">
-      <div className="rounded-lg border border-line bg-surface p-5 text-center">
+      {/* Its own card on phones; on wider screens the layout already provides one */}
+      <div className="rounded-lg border border-line bg-surface p-5 text-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
         <MailCheck className="mx-auto size-10 text-pos" aria-hidden />
         <h2 className="mt-3 font-display text-lg font-medium">Check your email</h2>
         <p className="mt-2 text-sm text-muted">

@@ -2,6 +2,7 @@ import { Plus } from 'lucide-react';
 import { useCloud } from '../../store/useCloud';
 import { usePrefs } from '../../store/usePrefs';
 import { Avatar } from '../ui/Avatar';
+import { Skeleton } from '../ui/Skeleton';
 import { cx } from '../ui/styles';
 import { ThemeToggle } from '../ThemeToggle';
 
@@ -42,7 +43,7 @@ export function Rail({ activeId, loading, onNewGroup, onProfile }: Props) {
       {/* pt-1 keeps the first item's focus ring clear of the scroll edge */}
       <nav aria-labelledby="rail-groups" className="min-h-0 flex-1 overflow-y-auto px-3 pt-1">
         {loading ? (
-          <p className="px-3 py-2 text-sm text-muted">Loading…</p>
+          <RailGroupsSkeleton />
         ) : groups.length === 0 ? (
           <p className="px-3 py-2 text-sm text-muted">No groups yet</p>
         ) : (
@@ -88,7 +89,7 @@ export function Rail({ activeId, loading, onNewGroup, onProfile }: Props) {
 
       <div className="space-y-1 border-t border-line px-3 pt-3 pb-4">
         <ThemeToggle variant="row" />
-        {user && (
+        {user ? (
           <button
             type="button"
             onClick={onProfile}
@@ -100,8 +101,29 @@ export function Rail({ activeId, loading, onNewGroup, onProfile }: Props) {
               <span className="block text-xs text-muted">Your account</span>
             </span>
           </button>
+        ) : (
+          // Same height as the account row, so it doesn't push the theme row when it appears
+          <div className="h-[3.25rem]" aria-hidden />
         )}
       </div>
     </header>
+  );
+}
+
+/** Rail group list while groups load: three items the size of the real ones. */
+function RailGroupsSkeleton() {
+  return (
+    <ul aria-hidden className="space-y-0.5">
+      {['w-28', 'w-24', 'w-32'].map((w) => (
+        <li key={w} className="px-3 py-2">
+          <div className="flex h-5 items-center">
+            <Skeleton className={cx('h-3.5', w)} />
+          </div>
+          <div className="flex h-4 items-center">
+            <Skeleton className="h-3 w-16" />
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }

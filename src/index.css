@@ -152,6 +152,12 @@
   color-scheme: light;
 }
 
+/* Ledger ruling, derived from the theme above (both live on <html>, so dark values follow). */
+:root {
+  --rule: color-mix(in srgb, var(--line) 45%, transparent);
+  --margin-rule: color-mix(in srgb, var(--neg) 22%, transparent);
+}
+
 /* Dark: warm dark ink, same hues raised for contrast; accent is moss, not neon. */
 .dark {
   --bg: #141310;
@@ -209,6 +215,40 @@
 /* The user's app icon keeps its own squircle corner at any size. */
 .app-icon {
   border-radius: 22.5%;
+}
+
+/*
+ * Faint khata ruling for the group card: a hairline every 24px and a double red
+ * margin rule. Painted on a pseudo-element behind the content (isolation keeps
+ * it above the card's own background) and faded towards the bottom, so the
+ * amount stays the clearest thing on the card. The element must be positioned.
+ */
+.ledger-ruled {
+  isolation: isolate;
+}
+.ledger-ruled::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(
+      to right,
+      transparent 9px,
+      var(--margin-rule) 9px 10px,
+      transparent 10px 12px,
+      var(--margin-rule) 12px 13px,
+      transparent 13px
+    ),
+    repeating-linear-gradient(to bottom, transparent 0 23px, var(--rule) 23px 24px);
+  mask-image: linear-gradient(to bottom, #000, rgb(0 0 0 / 0.2));
+}
+
+/* Ruled paper behind the sign-in card on wide screens, fading out from the middle. */
+.ledger-paper {
+  background: repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
+  mask-image: radial-gradient(ellipse 60% 70% at 50% 50%, #000 30%, transparent 100%);
 }
 
 /* Hide scrollbars on horizontally scrolling chip rows but keep them scrollable. */

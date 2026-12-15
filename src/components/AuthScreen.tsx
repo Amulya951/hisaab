@@ -75,7 +75,7 @@ export function AuthScreen() {
               aria-selected={mode === m}
               onClick={() => switchTo(m)}
               className={cx(
-                'h-10 rounded-sm text-sm font-semibold transition',
+                'h-10 rounded-sm text-sm font-semibold transition active:scale-[.98]',
                 mode === m ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
               )}
             >
@@ -85,7 +85,7 @@ export function AuthScreen() {
         </div>
       ) : (
         <div className="mb-6">
-          <h2 className="text-lg font-semibold">Reset your password</h2>
+          <h2 className="font-display text-lg font-medium">Reset your password</h2>
           <p className="mt-1 text-sm text-muted">We'll email you a link to choose a new one.</p>
         </div>
       )}
@@ -135,7 +135,7 @@ export function AuthScreen() {
               {mode === 'signin' && (
                 <button
                   type="button"
-                  className="mb-2 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+                  className="mb-2 rounded-sm text-xs font-medium text-muted underline-offset-2 transition hover:text-ink hover:underline active:opacity-70"
                   onClick={() => switchTo('reset')}
                 >
                   Forgot password?

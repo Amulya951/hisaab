@@ -17,6 +17,7 @@ export const btn = {
   // Separate variant rather than appending bg-accent to `small`: two bg-* classes
   // conflict and whichever Tailwind emits later wins, not the one written last.
   smallAccent: `${base} h-9 px-3 text-sm bg-accent text-accent-ink hover:opacity-90`,
+  smallDanger: `${base} h-9 px-3 text-sm bg-surface-2 text-danger hover:bg-line`,
   icon: 'inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-surface-2 hover:text-ink active:scale-[.94]',
 };
 

@@ -22,6 +22,16 @@ import { VerifyEmailScreen } from './components/VerifyEmailScreen';
 import { SetupNeeded, Splash } from './components/StatusScreens';
 import { Rail } from './components/layout/Rail';
 import { SidePanel } from './components/layout/SidePanel';
+import { DesktopFrame } from './components/layout/DesktopFrame';
+import {
+  BalancesSkeleton,
+  DesktopCentreSkeleton,
+  HistoryHeadingSkeleton,
+  HistorySkeleton,
+  PhoneHomeSkeleton,
+  SidePanelSkeleton,
+} from './components/Skeletons';
+import { HisaabMark } from './components/ui/HisaabMark';
 import { DESKTOP_QUERY, useMediaQuery } from './utils/useMediaQuery';
 import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
@@ -77,6 +87,9 @@ function Home() {
   const groupsLoaded = useCloud((s) => s.groupsLoaded);
   const view = useActiveGroupView();
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const entriesReady = useEntriesReady(view?.group.id ?? null);
+  // Everything on screen is real data (so the footer can appear without being pushed down later).
+  const settled = groupsLoaded && entriesReady;
 
   const [tab, setTab] = useState<Tab>('balances');
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -123,9 +136,15 @@ function Home() {
 
   // ---- Pieces shared by the phone and desktop layouts ----
 
-  const loading = (
-    <p className="px-6 pt-16 text-center text-sm text-muted" role="status">
+  // Loading: placeholders in the shape of the screen, announced once for screen readers.
+  const loadingGroups = (
+    <p className="sr-only" role="status">
       Loading your groups…
+    </p>
+  );
+  const loadingEntries = !entriesReady && (
+    <p className="sr-only" role="status">
+      Loading expenses…
     </p>
   );
 
@@ -135,6 +154,7 @@ function Home() {
       onMembers={() => setSheet('members')}
       onCopySummary={copySummary}
       onOptions={() => setSheet('groupOptions')}
+      loading={!entriesReady}
     />
   );
 
@@ -149,10 +169,18 @@ function Home() {
     </div>
   );
 
-  const signature = (
-    <p className="px-6 pt-10 text-center text-xs text-muted/80">
-      Synced to your account and shared with your group. Free, no paywall.
-    </p>
+  // A quiet sign-off rather than body text: the हिसाब mark between two hairlines, then one small line.
+  const signature = settled && (
+    <footer className="px-6 pt-12 pb-2 text-center">
+      <div className="flex items-center justify-center gap-3 text-gold-ink" aria-hidden>
+        <span className="h-px w-10 bg-line-strong/40" />
+        <HisaabMark className="h-4" />
+        <span className="h-px w-10 bg-line-strong/40" />
+      </div>
+      <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-muted">
+        Synced to your account and shared with your group. Free, no paywall.
+      </p>
+    </footer>
   );
 
   const sheets = (
@@ -230,35 +258,36 @@ function Home() {
     const count = view?.entries.length ?? 0;
     return (
       <AvatarContext.Provider value={avatarInfo}>
-        {/* Past 1600px the page sits on a slightly darker "desk", like a ledger on a table */}
-        <div className="min-h-dvh bg-desk">
-          <div
-            className={cx(
-              'mx-auto grid min-h-dvh max-w-[1600px] bg-bg min-[1600px]:border-x min-[1600px]:border-line',
-              withPanel
-                ? 'grid-cols-[240px_minmax(0,1fr)_320px] xl:grid-cols-[260px_minmax(0,1fr)_340px]'
-                : 'grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]',
-            )}
-          >
-            <Rail
-              activeId={view?.group.id ?? null}
-              loading={!groupsLoaded}
-              onNewGroup={() => openNewGroup()}
-              onProfile={() => setSheet('profile')}
-            />
+        <DesktopFrame withPanel={withPanel}>
+          <Rail
+            activeId={view?.group.id ?? null}
+            loading={!groupsLoaded}
+            onNewGroup={() => openNewGroup()}
+            onProfile={() => setSheet('profile')}
+          />
 
-            <main className="min-w-0">
-              <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
-                <OfflineBanner />
-                <MigrateBanner />
+          <main className="min-w-0">
+            <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
+              <OfflineBanner />
+              <MigrateBanner />
 
-                {!groupsLoaded ? (
-                  loading
-                ) : view ? (
-                  <>
-                    <div className="mt-3">{groupHeader}</div>
-                    {nudge}
-                    {/* Balances live in the right panel, so History needs no tab here */}
+              {!groupsLoaded ? (
+                <>
+                  {loadingGroups}
+                  <DesktopCentreSkeleton />
+                </>
+              ) : view ? (
+                <>
+                  <div className="mt-3">{groupHeader}</div>
+                  {nudge}
+                  {/* Balances live in the right panel, so History needs no tab here */}
+                  {!entriesReady ? (
+                    <>
+                      {loadingEntries}
+                      <HistoryHeadingSkeleton />
+                      <HistorySkeleton />
+                    </>
+                  ) : (
                     <section aria-labelledby="history-heading" className="mt-8">
                       <div className="mx-4 mb-3 flex items-baseline justify-between">
                         <h3 id="history-heading" className="font-display text-lg font-medium">
@@ -272,22 +301,22 @@ function Home() {
                       </div>
                       <HistoryList view={view} />
                     </section>
-                  </>
-                ) : (
-                  <Welcome onCreate={openNewGroup} />
-                )}
+                  )}
+                </>
+              ) : (
+                <Welcome onCreate={openNewGroup} />
+              )}
 
-                {signature}
-              </div>
-            </main>
+              {signature}
+            </div>
+          </main>
 
-            {view ? (
-              <SidePanel view={view} onAddExpense={() => setSheet('expense')} />
-            ) : (
-              withPanel && <div className="border-l border-line" aria-hidden />
-            )}
-          </div>
-        </div>
+          {view ? (
+            <SidePanel view={view} loading={!entriesReady} onAddExpense={() => setSheet('expense')} />
+          ) : (
+            withPanel && <SidePanelSkeleton />
+          )}
+        </DesktopFrame>
         {sheets}
       </AvatarContext.Provider>
     );
@@ -305,7 +334,10 @@ function Home() {
           <MigrateBanner />
 
           {!groupsLoaded ? (
-            loading
+            <>
+              {loadingGroups}
+              <PhoneHomeSkeleton />
+            </>
           ) : view ? (
             <>
               <GroupSelector activeId={view.group.id} onNewGroup={() => openNewGroup()} />
@@ -325,7 +357,7 @@ function Home() {
                     aria-selected={tab === t}
                     onClick={() => setTab(t)}
                     className={cx(
-                      'h-10 rounded-sm text-sm font-semibold transition',
+                      'h-10 rounded-sm text-sm font-semibold transition active:scale-[.98]',
                       tab === t ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
                     )}
                   >
@@ -342,7 +374,12 @@ function Home() {
                 ))}
               </div>
 
-              {tab === 'balances' ? (
+              {!entriesReady ? (
+                <>
+                  {loadingEntries}
+                  {tab === 'balances' ? <BalancesSkeleton /> : <HistorySkeleton />}
+                </>
+              ) : tab === 'balances' ? (
                 <BalancesList view={view} onAddExpense={() => setSheet('expense')} />
               ) : (
                 <HistoryList view={view} />
@@ -375,6 +412,23 @@ function Home() {
   );
 }
 
+/**
+ * Whether the active group's expenses have arrived. Until the first answer the
+ * store has no list for the group at all (an empty list means "no expenses"),
+ * so this only reads what's there. If nothing comes within 5s (a failed
+ * listener drops the list), show the group as it is rather than wait forever.
+ */
+function useEntriesReady(groupId: string | null): boolean {
+  const arrived = useCloud((s) => groupId === null || s.entries[groupId] !== undefined);
+  const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
+  useEffect(() => {
+    if (arrived || groupId === null) return;
+    const t = setTimeout(() => setGaveUpOn(groupId), 5000);
+    return () => clearTimeout(t);
+  }, [arrived, groupId]);
+  return arrived || gaveUpOn === groupId;
+}
+
 function OptionRow({
   icon,
   label,
@@ -391,7 +445,7 @@ function OptionRow({
       type="button"
       onClick={onClick}
       className={cx(
-        'flex h-14 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2',
+        'flex h-14 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2 active:scale-[.98]',
         danger ? 'text-danger' : 'text-ink',
       )}
     >

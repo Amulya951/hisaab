@@ -12,7 +12,6 @@ import { Avatar } from './ui/Avatar';
 import { toast } from './ui/Toast';
 import { btn, chip, cx, input, label } from './ui/styles';
 
-
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -175,21 +174,34 @@ function ExpenseFormBody({
         </label>
         <div className="flex items-baseline justify-center gap-1">
           <span className="text-xl font-medium text-muted">₹</span>
-          <input
-            id="amount"
-            ref={amountRef}
-            value={amountStr}
-            onChange={(e) => setAmountStr(e.target.value)}
-            onKeyDown={onAmountKey}
-            inputMode="decimal"
-            enterKeyHint="next"
-            placeholder="0"
-            autoFocus={!editing}
-            autoComplete="off"
-            // Grow with the typed value so the ₹ sign hugs the number.
-            style={{ width: `${Math.max(amountStr.length, 1) + 0.5}ch` }}
-            className="max-w-full min-w-[1.5ch] bg-transparent text-center text-display font-semibold tabular-nums outline-none placeholder:text-muted/40"
-          />
+          {/*
+            The input takes the exact width of its text: an invisible copy of the value sits in the
+            same grid cell and sizes it. (A width in ch guessed wrong for "." and ",", which left a
+            gap between ₹ and the number.) pr-0.5 leaves room for the caret.
+          */}
+          <span className="inline-grid max-w-[calc(100%-2rem)] min-w-0">
+            <span
+              aria-hidden
+              className="invisible col-start-1 row-start-1 overflow-hidden pr-0.5 text-display font-semibold whitespace-pre tabular-nums"
+            >
+              {amountStr || '0'}
+            </span>
+            <input
+              id="amount"
+              ref={amountRef}
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              onKeyDown={onAmountKey}
+              inputMode="decimal"
+              enterKeyHint="next"
+              placeholder="0"
+              autoFocus={!editing}
+              autoComplete="off"
+              // size=1: no built-in ~20-character width, so only the copy above sets it
+              size={1}
+              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent pr-0.5 text-display font-semibold tabular-nums outline-none placeholder:text-muted/40"
+            />
+          </span>
         </div>
         {submitted && error && (amount === null || amount === 0) && (
           <p className="mt-1 text-sm text-danger" role="alert">
@@ -213,7 +225,8 @@ function ExpenseFormBody({
           maxLength={60}
           autoComplete="off"
         />
-        <div className="no-scrollbar -mx-5 mt-2 flex gap-2 overflow-x-auto px-5">
+        {/* py-1 keeps the chips' focus rings clear of the scroll edge */}
+        <div className="no-scrollbar -mx-5 mt-1 flex gap-2 overflow-x-auto px-5 py-1">
           {/* One-tap descriptions for the most common expenses (saves the plain word). */}
           {QUICK_EXPENSES.map((q) => (
             <button
@@ -250,7 +263,11 @@ function ExpenseFormBody({
         <div className="mb-2 flex items-center justify-between">
           <legend className={cx(label, 'mb-0')}>Split</legend>
           {/* Equal / exact toggle */}
-          <div role="radiogroup" aria-label="Split mode" className="flex rounded-md bg-surface-2 p-0.5 text-xs font-semibold">
+          <div
+            role="radiogroup"
+            aria-label="Split mode"
+            className="flex rounded-md bg-surface-2 p-0.5 text-xs font-semibold"
+          >
             {(['equal', 'exact'] as const).map((m) => (
               <button
                 key={m}
@@ -259,7 +276,7 @@ function ExpenseFormBody({
                 aria-checked={mode === m}
                 onClick={() => setMode(m)}
                 className={cx(
-                  'rounded-sm px-3 py-1.5 transition',
+                  'rounded-sm px-3 py-1.5 transition active:scale-[.97]',
                   mode === m ? 'bg-accent text-accent-ink' : 'text-muted hover:text-ink',
                 )}
               >
@@ -291,7 +308,7 @@ function ExpenseFormBody({
               {members.length > 2 && (
                 <button
                   type="button"
-                  className="h-9 px-2 text-sm font-medium text-muted hover:text-ink"
+                  className="h-9 rounded-sm px-2 text-sm font-medium text-muted transition hover:text-ink active:opacity-70"
                   onClick={() => setSelected(allSelected ? new Set() : new Set(members.map((m) => m.id)))}
                 >
                   {allSelected ? 'Clear' : 'All'}
@@ -327,23 +344,32 @@ function ExpenseFormBody({
             {exact && amount !== null && amount > 0 && (
               // Sticky so the running total stays visible while typing in lower rows on a phone.
               <div className="sticky -bottom-5 -mx-5 mt-3 bg-surface px-5 pt-1 pb-3">
-              <div
-                className={cx(
-                  'flex items-center justify-between rounded-md px-4 py-2.5 text-sm',
-                  exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
-                )}
-              >
-                <span className="text-muted">
-                  {formatINR(exact.assigned)} of {formatINR(amount)}
-                </span>
-                <span className={cx('font-semibold', exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink')}>
-                  {exact.ok ? (
-                    <span className="inline-flex items-center gap-1">
-                      <Check className="size-4" aria-hidden /> Adds up
-                    </span>
-                  ) : exact.remaining > 0 ? `${formatINR(exact.remaining)} left` : `${formatINR(-exact.remaining)} over`}
-                </span>
-              </div>
+                <div
+                  className={cx(
+                    'flex items-center justify-between rounded-md px-4 py-2.5 text-sm',
+                    exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
+                  )}
+                >
+                  <span className="text-muted">
+                    {formatINR(exact.assigned)} of {formatINR(amount)}
+                  </span>
+                  <span
+                    className={cx(
+                      'font-semibold',
+                      exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink',
+                    )}
+                  >
+                    {exact.ok ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Check className="size-4" aria-hidden /> Adds up
+                      </span>
+                    ) : exact.remaining > 0 ? (
+                      `${formatINR(exact.remaining)} left`
+                    ) : (
+                      `${formatINR(-exact.remaining)} over`
+                    )}
+                  </span>
+                </div>
               </div>
             )}
           </>

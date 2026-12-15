@@ -18,7 +18,7 @@ export function Header({ onProfile }: { onProfile: () => void }) {
           <p className="text-xs text-muted">Split without the paywall</p>
         </div>
         <ThemeToggle className="ml-auto" />
-        {user && (
+        {user ? (
           <button
             type="button"
             onClick={onProfile}
@@ -28,6 +28,9 @@ export function Header({ onProfile }: { onProfile: () => void }) {
           >
             <Avatar id={user.uid} name={myName} size="sm" photo={profile?.photo ?? null} me />
           </button>
+        ) : (
+          // Keeps the theme button where it will be once the account button appears
+          <span className="-mr-1 size-9 shrink-0" aria-hidden />
         )}
       </div>
     </header>

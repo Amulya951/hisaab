@@ -1,6 +1,7 @@
 import { Plus } from 'lucide-react';
 import type { GroupView } from '../../store/useGroupView';
 import { BalancesList } from '../BalancesList';
+import { BalancesSkeleton } from '../Skeletons';
 import { btn, cx } from '../ui/styles';
 
 /**
@@ -8,7 +9,16 @@ import { btn, cx } from '../ui/styles';
  * same Settle up + Balances list the phone shows in its Balances tab, so who
  * owes whom is always on screen.
  */
-export function SidePanel({ view, onAddExpense }: { view: GroupView; onAddExpense: () => void }) {
+export function SidePanel({
+  view,
+  onAddExpense,
+  loading = false,
+}: {
+  view: GroupView;
+  onAddExpense: () => void;
+  /** Expenses still arriving: placeholders instead of "No expenses yet". */
+  loading?: boolean;
+}) {
   const empty = view.entries.length === 0;
   return (
     <aside
@@ -23,7 +33,9 @@ export function SidePanel({ view, onAddExpense }: { view: GroupView; onAddExpens
           </button>
         </div>
 
-        {empty ? (
+        {loading ? (
+          <BalancesSkeleton />
+        ) : empty ? (
           // The phone's empty Balances tab repeats an "Add the first expense" button; here the
           // button sits directly above, so the panel only explains what will appear.
           <div className="mx-4 rounded-lg border border-dashed border-line-strong px-4 py-5 text-sm">
