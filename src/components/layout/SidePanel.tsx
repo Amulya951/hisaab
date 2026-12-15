@@ -1,8 +1,10 @@
 import { Plus } from 'lucide-react';
+import { m } from 'motion/react';
 import type { GroupView } from '../../store/useGroupView';
 import { BalancesList } from '../BalancesList';
 import { BalancesSkeleton } from '../Skeletons';
 import { btn, cx } from '../ui/styles';
+import { ADD_EXPENSE_MORPH } from '../ExpenseForm';
 
 /**
  * Desktop right panel: "Add expense" (the phone's floating button) above the
@@ -28,9 +30,19 @@ export function SidePanel({
       {/* px-1 + the list's own px-4 = 20px gutters; the button and note match it */}
       <div className="space-y-6 px-1 pt-7 pb-10">
         <div className="px-4">
-          <button type="button" onClick={onAddExpense} className={cx(btn.primary, 'w-full')}>
-            <Plus className="size-5" strokeWidth={2.5} /> Add expense
-          </button>
+          {/* Grows into the Add expense dialog (layoutId); CSS transitions stay off the transform motion drives */}
+          <m.button
+            type="button"
+            layoutId={ADD_EXPENSE_MORPH}
+            onClick={onAddExpense}
+            className={cx(btn.primary, 'w-full')}
+            style={{ borderRadius: 10, transitionProperty: 'scale, opacity, background-color, color' }}
+          >
+            {/* layout: motion keeps the label its normal size while the button's box morphs */}
+            <m.span layout className="inline-flex items-center gap-2">
+              <Plus className="size-5" strokeWidth={2.5} /> Add expense
+            </m.span>
+          </m.button>
         </div>
 
         {loading ? (

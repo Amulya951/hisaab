@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { m, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import { ChevronDown, CloudUpload, HandCoins, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Paise, Settlement } from '../types';
 import { formatINR } from '../lib/money';
 import { removeEntry } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { dayLabel, timeLabel } from '../utils/date';
+import { useMediaQuery } from '../utils/useMediaQuery';
 import { ExpenseForm } from './ExpenseForm';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
@@ -127,7 +129,7 @@ function Unsynced({ view, id }: { view: GroupView; id: string }) {
  *
  * Deleting: the row has a trash icon, except on touch screens (it crowds the
  * title on a phone); there you open the row and tap the labelled Delete, which
- * every opened row you may delete also has. Both open the same confirmation.
+ * every opened row you may delete also has, or swipe the row left. All three open the same confirmation.
  */
 const ROW = 'flex items-center gap-3 py-3 pr-1 pl-4 transition-colors hover:bg-surface-2/40 pointer-coarse:pr-4';
 const ROW_BUTTON =
@@ -202,6 +204,8 @@ function ExpenseItem({
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const swiped = useRef(false);
+  const canSwipe = useMediaQuery(COARSE) && view.canEdit(e);
   // Icon from the description; a leading emoji from the old quick chips is shown as its icon instead.
   const { key: icon, label } = expenseIcon(e.description);
   const people = Object.keys(e.shares).length;
@@ -217,37 +221,44 @@ function ExpenseItem({
 
   return (
     <li>
-      <div className={ROW}>
-        <button type="button" className={ROW_BUTTON} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-          <span
-            className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted"
-            aria-hidden
+      <SwipeToDelete enabled={canSwipe} onDelete={onDelete} swiped={swiped}>
+        <div className={ROW}>
+          <button
+            type="button"
+            className={ROW_BUTTON}
+            onClick={() => !wasSwipe(swiped) && setOpen((o) => !o)}
+            aria-expanded={open}
           >
-            <ExpenseIcon icon={icon} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">
-              {label}
-              <Unsynced view={view} id={e.id} />
+            <span
+              className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted"
+              aria-hidden
+            >
+              <ExpenseIcon icon={icon} />
             </span>
-            <span className="block truncate text-xs text-muted">
-              {view.nameOf(e.paidBy)} paid {formatINR(e.amount)} ·{' '}
-              {e.splitMode === 'exact' ? 'exact split' : `${people} ${people === 1 ? 'way' : 'ways'}`}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">
+                {label}
+                <Unsynced view={view} id={e.id} />
+              </span>
+              <span className="block truncate text-xs text-muted">
+                {view.nameOf(e.paidBy)} paid {formatINR(e.amount)} ·{' '}
+                {e.splitMode === 'exact' ? 'exact split' : `${people} ${people === 1 ? 'way' : 'ways'}`}
+              </span>
             </span>
-          </span>
-          {net !== 0 ? (
-            <AmountCell
-              note={net > 0 ? 'you lent' : 'you borrowed'}
-              amount={Math.abs(net)}
-              tone={net > 0 ? 'pos' : 'neg'}
-            />
-          ) : (
-            <AmountCell note={involved ? 'just you' : 'not involved'} amount={null} tone="ink" />
-          )}
-          <Chevron open={open} />
-        </button>
-        <TrashSlot label={deleteLabel} onDelete={canEdit ? onDelete : undefined} />
-      </div>
+            {net !== 0 ? (
+              <AmountCell
+                note={net > 0 ? 'you lent' : 'you borrowed'}
+                amount={Math.abs(net)}
+                tone={net > 0 ? 'pos' : 'neg'}
+              />
+            ) : (
+              <AmountCell note={involved ? 'just you' : 'not involved'} amount={null} tone="ink" />
+            )}
+            <Chevron open={open} />
+          </button>
+          <TrashSlot label={deleteLabel} onDelete={canEdit ? onDelete : undefined} />
+        </div>
+      </SwipeToDelete>
 
       {open && (
         <div className={PANEL}>
@@ -287,6 +298,8 @@ function SettlementItem({
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const swiped = useRef(false);
+  const canSwipe = useMediaQuery(COARSE) && view.canEdit(s);
   const me = view.meId;
   const mine = s.to === me ? 'you received' : s.from === me ? 'you paid' : null;
   const addedBy = view.addedBy(s);
@@ -313,22 +326,29 @@ function SettlementItem({
 
   return (
     <li>
-      <div className={ROW}>
-        {canEdit ? (
-          // Opens to show a labelled Delete (the only way to delete on touch screens)
-          <button type="button" className={ROW_BUTTON} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {body}
-            <Chevron open={open} />
-          </button>
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            {body}
-            {/* Where an expense row has its chevron */}
-            <span className="size-4 shrink-0" aria-hidden />
-          </div>
-        )}
-        <TrashSlot label="Delete payment" onDelete={canEdit ? onDelete : undefined} />
-      </div>
+      <SwipeToDelete enabled={canSwipe} onDelete={onDelete} swiped={swiped}>
+        <div className={ROW}>
+          {canEdit ? (
+            // Opens to show a labelled Delete (the only way to delete on touch screens)
+            <button
+              type="button"
+              className={ROW_BUTTON}
+              onClick={() => !wasSwipe(swiped) && setOpen((o) => !o)}
+              aria-expanded={open}
+            >
+              {body}
+              <Chevron open={open} />
+            </button>
+          ) : (
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              {body}
+              {/* Where an expense row has its chevron */}
+              <span className="size-4 shrink-0" aria-hidden />
+            </div>
+          )}
+          <TrashSlot label="Delete payment" onDelete={canEdit ? onDelete : undefined} />
+        </div>
+      </SwipeToDelete>
 
       {open && canEdit && (
         <div className={PANEL}>
@@ -336,5 +356,78 @@ function SettlementItem({
         </div>
       )}
     </li>
+  );
+}
+
+const COARSE = '(pointer: coarse)';
+/** Finger travel (px) past which letting go asks to delete. A quick flick counts too, if it went far enough to be deliberate. */
+const SWIPE_DISTANCE = 110;
+const FLICK_DISTANCE = 64;
+const FLICK_VELOCITY = -600;
+
+/** True (once) if the tap that's ending was really the end of a swipe, so it doesn't also open the row. */
+function wasSwipe(swiped: RefObject<boolean>) {
+  const was = swiped.current;
+  swiped.current = false;
+  return was;
+}
+
+/**
+ * Swipe a row left to delete it: touch screens, rows you're allowed to delete.
+ * The row follows the finger with some resistance and a red "Delete" shows
+ * underneath; let go past the threshold (or flick) and it opens the same
+ * confirmation as the Delete button, then springs back either way. Vertical
+ * scrolling is untouched (touch-action: pan-y). With reduced motion on, the
+ * row still follows the finger but returns instantly.
+ */
+function SwipeToDelete({
+  enabled,
+  onDelete,
+  swiped,
+  children,
+}: {
+  enabled: boolean;
+  onDelete: () => void;
+  swiped: RefObject<boolean>;
+  children: ReactNode;
+}) {
+  const x = useMotionValue(0);
+  const reveal = useTransform(x, [-72, -16], [1, 0]);
+  if (!enabled) return children;
+
+  const onDragEnd = (_: PointerEvent, info: PanInfo) => {
+    const far = info.offset.x < -SWIPE_DISTANCE;
+    const flick = info.offset.x < -FLICK_DISTANCE && info.velocity.x < FLICK_VELOCITY;
+    if (far || flick) onDelete();
+  };
+
+  return (
+    <div
+      className="relative"
+      // A new touch starts fresh, so a swipe whose click never came can't swallow the next tap
+      onPointerDownCapture={() => (swiped.current = false)}
+    >
+      <m.div
+        aria-hidden
+        style={{ opacity: reveal }}
+        className="absolute inset-0 flex items-center justify-end gap-2 bg-danger pr-5 text-sm font-semibold text-danger-ink"
+      >
+        <Trash2 className="size-4" /> Delete
+      </m.div>
+      <m.div
+        drag="x"
+        dragDirectionLock
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={{ left: 0.65, right: 0 }}
+        dragSnapToOrigin
+        dragTransition={{ bounceStiffness: 600, bounceDamping: 38 }}
+        onDragStart={() => (swiped.current = true)}
+        onDragEnd={onDragEnd}
+        style={{ x, touchAction: 'pan-y' }}
+        className="relative bg-surface"
+      >
+        {children}
+      </m.div>
+    </div>
   );
 }

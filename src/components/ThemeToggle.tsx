@@ -1,5 +1,7 @@
+import type { MouseEvent } from 'react';
 import { Moon, Sun } from 'lucide-react';
 import { usePrefs } from '../store/usePrefs';
+import { switchTheme } from '../motion/theme';
 import { btn, cx } from './ui/styles';
 
 /**
@@ -12,12 +14,14 @@ export function ThemeToggle({ variant = 'icon', className }: { variant?: 'icon' 
   const next = theme === 'dark' ? 'light' : 'dark';
   const Icon = theme === 'dark' ? Sun : Moon;
   const label = `Switch to ${next} mode`;
+  // The new theme spreads out from this button (motion/theme.ts).
+  const toggle = (e: MouseEvent<HTMLButtonElement>) => switchTheme(() => setTheme(next), e.currentTarget);
 
   if (variant === 'row') {
     return (
       <button
         type="button"
-        onClick={() => setTheme(next)}
+        onClick={toggle}
         aria-label={label}
         className={cx(
           'flex h-10 w-full items-center gap-3 rounded-md px-3 text-left text-sm font-medium text-muted transition hover:bg-surface-2 hover:text-ink active:scale-[.98]',
@@ -31,13 +35,7 @@ export function ThemeToggle({ variant = 'icon', className }: { variant?: 'icon' 
   }
 
   return (
-    <button
-      type="button"
-      className={cx(btn.icon, className)}
-      onClick={() => setTheme(next)}
-      aria-label={label}
-      title={label}
-    >
+    <button type="button" className={cx(btn.icon, className)} onClick={toggle} aria-label={label} title={label}>
       <Icon className="size-5" />
     </button>
   );

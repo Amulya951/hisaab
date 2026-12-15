@@ -4,6 +4,7 @@ import { formatINR } from '../lib/money';
 import { buildUpiLink, isValidVpa } from '../lib/upi';
 import type { GroupView } from '../store/useGroupView';
 import { Avatar } from './ui/Avatar';
+import { Money } from './ui/Money';
 import { btn, cx } from './ui/styles';
 
 /** One suggested payment ("Rahul pays you ₹1,200") with a Settle button. */
@@ -54,7 +55,7 @@ export function SettlementCard({
           to === me ? 'text-pos' : from === me ? 'text-neg' : 'text-ink',
         )}
       >
-        {formatINR(amount)}
+        <Money paise={amount} />
       </p>
       <div className="col-start-3 row-span-2 row-start-1 flex items-center gap-2 @max-xs:row-span-1 @max-xs:row-start-2">
         {upiLink && (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { isConfigured } from './firebase/app';
 import { deleteGroup, writeErrorMessage } from './firebase/actions';
@@ -12,7 +12,7 @@ import { GroupSelector } from './components/GroupSelector';
 import { GroupFormSheet } from './components/GroupFormSheet';
 import { GroupHeader } from './components/GroupHeader';
 import { MembersSheet } from './components/MembersSheet';
-import { ExpenseForm } from './components/ExpenseForm';
+import { ADD_EXPENSE_MORPH, ExpenseForm } from './components/ExpenseForm';
 import { BalancesList } from './components/BalancesList';
 import { HistoryList } from './components/HistoryList';
 import { ProfileSheet } from './components/ProfileSheet';
@@ -41,13 +41,17 @@ import { AvatarContext, type AvatarInfo } from './components/ui/Avatar';
 import { btn, chip, cx } from './components/ui/styles';
 import { ExpenseIcon } from './components/ui/icons';
 import { GROUP_PRESETS } from './components/ui/iconKeys';
+import { MotionRoot } from './motion/MotionRoot';
+import { m } from 'motion/react';
 
 export default function App() {
   const theme = usePrefs((s) => s.theme);
 
   // Keep <html class="dark"> and the mobile browser chrome colour in sync with the toggle.
   // The chrome colour is read from the --bg token, so index.css stays the only place colours live.
-  useEffect(() => {
+  // A layout effect, so the class is on <html> as soon as React commits: the theme toggle's
+  // circular reveal (motion/theme.ts) snapshots the page right then.
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.classList.toggle('dark', theme === 'dark');
     const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
@@ -55,10 +59,10 @@ export default function App() {
   }, [theme]);
 
   return (
-    <>
+    <MotionRoot>
       <Gate />
       <Toaster />
-    </>
+    </MotionRoot>
   );
 }
 
@@ -396,13 +400,19 @@ function Home() {
         {view && (
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="mx-auto flex max-w-xl justify-end px-5">
-              <button
+              {/* Grows into the Add expense sheet (layoutId). transition-[scale]: CSS mustn't also animate the transform motion drives. */}
+              <m.button
                 type="button"
+                layoutId={ADD_EXPENSE_MORPH}
                 onClick={() => setSheet('expense')}
-                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-lg bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-float transition active:scale-95"
+                style={{ borderRadius: 16 }}
+                className="pointer-events-auto inline-flex h-14 items-center gap-2 bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-float transition-[scale] active:scale-95"
               >
-                <Plus className="size-6" strokeWidth={2.5} /> Add expense
-              </button>
+                {/* layout: motion keeps the label its normal size while the button's box morphs */}
+                <m.span layout className="inline-flex items-center gap-2">
+                  <Plus className="size-6" strokeWidth={2.5} /> Add expense
+                </m.span>
+              </m.button>
             </div>
           </div>
         )}

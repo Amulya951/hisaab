@@ -9,8 +9,12 @@ import { Sheet } from './ui/Sheet';
 import { ExpenseIcon } from './ui/icons';
 import { QUICK_EXPENSES } from './ui/iconKeys';
 import { Avatar } from './ui/Avatar';
+import { Money } from './ui/Money';
 import { toast } from './ui/Toast';
 import { btn, chip, cx, input, label } from './ui/styles';
+
+/** Shared by the "Add expense" buttons (phone FAB, desktop panel) and the sheet they open. */
+export const ADD_EXPENSE_MORPH = 'add-expense';
 
 interface Props {
   open: boolean;
@@ -33,6 +37,8 @@ export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: P
       open={open}
       onClose={onClose}
       title={editing ? 'Edit expense' : 'Add expense'}
+      // A new expense grows out of the "Add expense" button; editing slides up like other sheets.
+      layoutId={editing ? undefined : ADD_EXPENSE_MORPH}
       footer={
         <button type="submit" form="expense-form" className={`${btn.primary} w-full`}>
           {editing ? 'Save changes' : 'Save expense'}
@@ -315,7 +321,7 @@ function ExpenseFormBody({
                 </button>
               )}
             </div>
-            <EqualPreview amount={amount} count={selectedIds.length} />
+            <EqualPreview amount={amount} ids={selectedIds} shares={shares} nameOf={view.nameOf} />
           </>
         ) : (
           <>
@@ -350,8 +356,8 @@ function ExpenseFormBody({
                     exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
                   )}
                 >
-                  <span className="text-muted">
-                    {formatINR(exact.assigned)} of {formatINR(amount)}
+                  <span className="text-muted tabular-nums">
+                    <Money paise={exact.assigned} /> of <Money paise={amount} />
                   </span>
                   <span
                     className={cx(
@@ -364,9 +370,13 @@ function ExpenseFormBody({
                         <Check className="size-4" aria-hidden /> Adds up
                       </span>
                     ) : exact.remaining > 0 ? (
-                      `${formatINR(exact.remaining)} left`
+                      <>
+                        <Money paise={exact.remaining} className="tabular-nums" /> left
+                      </>
                     ) : (
-                      `${formatINR(-exact.remaining)} over`
+                      <>
+                        <Money paise={-exact.remaining} className="tabular-nums" /> over
+                      </>
                     )}
                   </span>
                 </div>
@@ -386,17 +396,49 @@ function ExpenseFormBody({
   );
 }
 
-/** "₹300 each" — or "₹33.34 / ₹33.33 each" when paise don't divide evenly. */
-function EqualPreview({ amount, count }: { amount: Paise | null; count: number }) {
+/**
+ * "₹300 each" (or "₹33.34 / ₹33.33 each" when paise don't divide evenly), then each person's
+ * share: the same split the form will save, rolling to the new value as the amount is typed.
+ */
+function EqualPreview({
+  amount,
+  ids,
+  shares,
+  nameOf,
+}: {
+  amount: Paise | null;
+  ids: string[];
+  shares: Record<string, Paise> | null;
+  nameOf: (id: string) => string;
+}) {
+  const count = ids.length;
   if (!amount || count === 0) return null;
   const base = Math.floor(amount / count);
   const uneven = amount % count !== 0;
   return (
-    <p className="mt-3 text-sm text-muted">
-      <span className="font-semibold text-ink tabular-nums">
-        {uneven ? `${formatINR(base + 1)} / ${formatINR(base)}` : formatINR(base)}
-      </span>{' '}
-      each · {count} {count === 1 ? 'person' : 'people'}
-    </p>
+    <div className="mt-3">
+      <p className="text-sm text-muted">
+        <span className="font-semibold text-ink tabular-nums">
+          {uneven ? (
+            <>
+              <Money paise={base + 1} /> / <Money paise={base} />
+            </>
+          ) : (
+            <Money paise={base} />
+          )}
+        </span>{' '}
+        each · {count} {count === 1 ? 'person' : 'people'}
+      </p>
+      {shares && count > 1 && (
+        <ul className="mt-2 grid grid-cols-2 gap-x-5 gap-y-1 text-sm" aria-label="Each person's share">
+          {ids.map((id) => (
+            <li key={id} className="flex min-w-0 justify-between gap-2">
+              <span className="truncate text-muted">{nameOf(id)}</span>
+              <Money paise={shares[id] ?? 0} className="tabular-nums" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

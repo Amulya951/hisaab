@@ -1,8 +1,8 @@
 import { Copy, MoreHorizontal, UserPlus } from 'lucide-react';
-import { formatINR } from '../lib/money';
 import { totalSpent } from '../lib/balances';
 import type { GroupView } from '../store/useGroupView';
 import { AmountSkeleton } from './Skeletons';
+import { Money } from './ui/Money';
 import { Avatar } from './ui/Avatar';
 import { btn, card, cx } from './ui/styles';
 
@@ -33,7 +33,12 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading
           <h2 className="truncate font-display text-xl font-medium">{group.name}</h2>
           <p className="text-sm text-muted">
             {activeMembers.length} {activeMembers.length === 1 ? 'person' : 'people'}
-            {spent > 0 && <> · {formatINR(spent)} spent</>}
+            {spent > 0 && (
+              <>
+                {' · '}
+                <Money paise={spent} className="tabular-nums" /> spent
+              </>
+            )}
             {!view.isHost && <> · host: {view.fullNameOf(group.hostMemberId)}</>}
           </p>
         </div>
@@ -56,7 +61,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading
                 mine > 0 ? 'text-pos' : mine < 0 ? 'text-neg' : 'text-ink',
               )}
             >
-              {formatINR(Math.abs(mine))}
+              <Money paise={Math.abs(mine)} />
             </p>
           </div>
         )}
