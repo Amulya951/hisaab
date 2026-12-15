@@ -31,9 +31,12 @@ export default function App() {
   const theme = usePrefs((s) => s.theme);
 
   // Keep <html class="dark"> and the mobile browser chrome colour in sync with the toggle.
+  // The chrome colour is read from the --bg token, so index.css stays the only place colours live.
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#06110d' : '#f2f5f3');
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   }, [theme]);
 
   return (
@@ -134,8 +137,8 @@ function Home() {
 
               {/* Nudge to invite friends: a group with only you can't split anything */}
               {view.activeMembers.length === 1 && (
-                <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-dashed border-line p-3 text-sm">
-                  <span className="text-xl" aria-hidden>
+                <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-dashed border-line-strong p-3 text-sm">
+                  <span className="text-lg" aria-hidden>
                     👥
                   </span>
                   <span className="flex-1 text-muted">Invite friends to start splitting.</span>
@@ -145,7 +148,7 @@ function Home() {
                 </div>
               )}
 
-              <div role="tablist" aria-label="Group sections" className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-2xl bg-surface-2 p-1">
+              <div role="tablist" aria-label="Group sections" className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-md bg-surface-2 p-1">
                 {(['balances', 'history'] as const).map((t) => (
                   <button
                     key={t}
@@ -154,8 +157,8 @@ function Home() {
                     aria-selected={tab === t}
                     onClick={() => setTab(t)}
                     className={cx(
-                      'h-10 rounded-xl text-sm font-semibold transition',
-                      tab === t ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                      'h-10 rounded-sm text-sm font-semibold transition',
+                      tab === t ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
                     )}
                   >
                     {t === 'balances' ? 'Balances' : 'History'}
@@ -190,7 +193,7 @@ function Home() {
               <button
                 type="button"
                 onClick={() => setSheet('expense')}
-                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-xl shadow-black/30 transition active:scale-95"
+                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-lg bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-float transition active:scale-95"
               >
                 <Plus className="size-6" strokeWidth={2.5} /> Add expense
               </button>
@@ -273,7 +276,7 @@ function OptionRow({
       type="button"
       onClick={onClick}
       className={cx(
-        'flex h-14 items-center gap-4 rounded-2xl px-3 text-left font-medium transition hover:bg-surface-2',
+        'flex h-14 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2',
         danger ? 'text-danger' : 'text-ink',
       )}
     >
@@ -292,9 +295,9 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
         alt=""
         width={88}
         height={88}
-        className="mx-auto size-22 rounded-[26px] shadow-2xl shadow-brand/40"
+        className="app-icon mx-auto size-22"
       />
-      <h2 className="mt-6 text-2xl font-bold tracking-tight">Welcome to Hisaab</h2>
+      <h2 className="mt-6 font-display text-xl font-medium">Welcome to Hisaab</h2>
       <p className="mx-auto mt-2 max-w-xs text-muted">
         Track shared expenses with flatmates, trips and office lunches. Everyone in a group adds expenses from their own
         phone.

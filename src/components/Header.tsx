@@ -16,10 +16,10 @@ export function Header({ onProfile }: { onProfile: () => void }) {
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto flex h-14 max-w-xl items-center gap-3 px-4">
         {/* The user's own icon (public/icons/icon-192.png, generated from public/icon.png) */}
-        <img src="/icons/icon-192.png" alt="" width={32} height={32} className="size-8 rounded-[9px] shadow-sm" />
+        <img src="/icons/icon-192.png" alt="" width={32} height={32} className="app-icon size-8" />
         <div className="leading-tight">
-          <h1 className="text-lg font-bold tracking-tight">Hisaab</h1>
-          <p className="text-[11px] text-muted">Split without the paywall</p>
+          <h1 className="font-display text-lg font-medium">Hisaab</h1>
+          <p className="text-xs text-muted">Split without the paywall</p>
         </div>
         <button
           type="button"
@@ -34,7 +34,7 @@ export function Header({ onProfile }: { onProfile: () => void }) {
           <button
             type="button"
             onClick={onProfile}
-            className="-mr-1 rounded-full p-1 transition hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+            className="-mr-1 rounded-full p-1 transition hover:bg-surface-2 active:scale-[.94]"
             aria-label="Your account"
             title="Your account"
           >

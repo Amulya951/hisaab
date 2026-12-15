@@ -12,7 +12,7 @@ export function OfflineBanner() {
   const online = useCloud((s) => s.online);
   if (online) return null;
   return (
-    <div role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-2xl bg-surface-2 px-3 py-2 text-xs text-muted">
+    <div role="status" className="mx-4 mt-3 flex items-center gap-2 rounded-md bg-surface-2 px-3 py-2 text-xs text-muted">
       <CloudOff className="size-4 shrink-0" />
       You're offline. Changes are saved on this phone and sync when you're back online.
     </div>
@@ -54,7 +54,7 @@ export function MigrateBanner() {
   };
 
   return (
-    <div className="mx-4 mt-3 rounded-2xl border border-accent/40 bg-accent/10 p-4 text-sm">
+    <div className="mx-4 mt-3 rounded-md border border-accent/40 bg-accent/10 p-4 text-sm">
       <p className="flex items-center gap-2 font-semibold">
         <UploadCloud className="size-4 text-pos" /> {n} {n === 1 ? 'group' : 'groups'} saved on this device
       </p>

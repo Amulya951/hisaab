@@ -100,8 +100,8 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
         <label htmlFor="settle-amount" className={label}>
           Amount
         </label>
-        <div className="flex items-baseline gap-1 rounded-2xl bg-surface-2 px-4 py-3">
-          <span className="text-2xl font-semibold text-muted">₹</span>
+        <div className="flex items-baseline gap-1 rounded-md border border-line-strong bg-surface px-4 py-3 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
+          <span className="text-xl font-medium text-muted">₹</span>
           <input
             id="settle-amount"
             value={amountStr}
@@ -113,7 +113,7 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
             placeholder="0"
             autoComplete="off"
             autoFocus={!draft}
-            className="w-full bg-transparent text-3xl font-bold tabular-nums outline-none placeholder:text-muted/40"
+            className="w-full bg-transparent text-xl font-semibold tabular-nums outline-none placeholder:text-muted/40"
           />
         </div>
         {suggested && suggested.amount !== amount && (

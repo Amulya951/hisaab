@@ -129,14 +129,14 @@ function JoinBody({ token }: { token: string }) {
   return (
     <div className="space-y-5">
       <div className="text-center">
-        <span className="mx-auto flex size-14 items-center justify-center rounded-3xl bg-accent/15 text-pos">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-lg bg-accent/15 text-pos">
           <UserPlus className="size-7" />
         </span>
         <p className="mt-3 text-sm text-muted">You've been invited to</p>
-        <p className="text-xl font-bold tracking-tight">{invite.groupName}</p>
+        <p className="font-display text-xl font-medium">{invite.groupName}</p>
       </div>
 
-      <p className="rounded-2xl bg-surface-2 p-3 text-sm text-muted">
+      <p className="rounded-md bg-surface-2 p-3 text-sm text-muted">
         {invite.memberName ? (
           <>
             This link is for <strong className="text-ink">{invite.memberName}</strong>. If that's you, join to take over

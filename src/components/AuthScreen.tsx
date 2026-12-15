@@ -57,13 +57,13 @@ export function AuthScreen() {
   return (
     <AuthLayout>
       {invited && mode !== 'reset' && (
-        <p className="mb-5 rounded-2xl bg-accent/15 p-3 text-center text-sm text-ink">
+        <p className="mb-5 rounded-md bg-accent/15 p-3 text-center text-sm text-ink">
           🎉 You've been invited to a group. {mode === 'signup' ? 'Create an account' : 'Sign in'} to join it.
         </p>
       )}
 
       {mode !== 'reset' ? (
-        <div role="tablist" aria-label="Account" className="mb-6 grid grid-cols-2 rounded-2xl bg-surface-2 p-1">
+        <div role="tablist" aria-label="Account" className="mb-6 grid grid-cols-2 rounded-md bg-surface-2 p-1">
           {(['signin', 'signup'] as const).map((m) => (
             <button
               key={m}
@@ -72,8 +72,8 @@ export function AuthScreen() {
               aria-selected={mode === m}
               onClick={() => switchTo(m)}
               className={cx(
-                'h-10 rounded-xl text-sm font-semibold transition',
-                mode === m ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                'h-10 rounded-sm text-sm font-semibold transition',
+                mode === m ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
               )}
             >
               {m === 'signin' ? 'Sign in' : 'Create account'}
@@ -167,7 +167,7 @@ export function AuthScreen() {
           </p>
         )}
         {notice && (
-          <p className="flex gap-2 rounded-2xl bg-surface-2 p-3 text-sm" role="status">
+          <p className="flex gap-2 rounded-md bg-surface-2 p-3 text-sm" role="status">
             <Mail className="mt-0.5 size-4 shrink-0 text-muted" /> {notice}
           </p>
         )}

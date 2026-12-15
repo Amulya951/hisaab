@@ -1,15 +1,15 @@
 import { createContext, useContext } from 'react';
 import { cx } from './styles';
 
-// Muted tones that read well on both themes with white initials.
-const PALETTE = ['#2f6f8f', '#8f4f6f', '#6a5acd', '#a0522d', '#2e7d6b', '#8a6d1f', '#4f6fa8', '#9c4a4a'];
+// Muted ink tones (--tone-1…8 in index.css) that keep white initials ≥4.5:1 in both themes.
+const TONES = 8;
 
 /**
  * Per-group avatar info, provided once in App (works through portals):
  *  - tones: memberId → position in the group. Colours are assigned by
  *    position rather than by hashing the (random) id, so the first 8 people
  *    in a group always get distinct colours.
- *  - meId: my member id in this group (drawn in the brand lime).
+ *  - meId: my member id in this group (drawn in the accent colour).
  *  - photoOf: profile photo of a joined member, if they set one.
  */
 export interface AvatarInfo {
@@ -26,21 +26,23 @@ function hash(s: string) {
   return Math.abs(h);
 }
 
-function initials(name: string) {
+/** Two initials; one at the smallest size, where avatars overlap in a stack. */
+function initials(name: string, max: 1 | 2 = 2) {
   const parts = name.trim().split(/\s+/);
-  return ((parts[0]?.[0] ?? '?') + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '')).toUpperCase();
+  const two = (parts[0]?.[0] ?? '?') + (parts.length > 1 ? (parts[parts.length - 1]?.[0] ?? '') : '');
+  return two.slice(0, max).toUpperCase();
 }
 
 const SIZES = {
-  xs: 'size-6 text-[10px]',
-  sm: 'size-7 text-[11px]',
+  xs: 'size-6 text-xs',
+  sm: 'size-7 text-xs',
   md: 'size-9 text-xs',
-  lg: 'size-24 text-3xl',
+  lg: 'size-24 text-xl',
 } as const;
 
 /**
  * Profile photo if the person set one, otherwise initials. "You" always use
- * the brand lime so you can spot yourself instantly.
+ * the accent colour so you can spot yourself instantly.
  * `photo` / `me` override the group context (e.g. for the account button).
  */
 export function Avatar({
@@ -65,14 +67,14 @@ export function Avatar({
     return <img src={src} alt="" aria-hidden className={cx(cls, 'bg-surface-2 object-cover')} draggable={false} />;
   }
 
-  const tone = PALETTE[(ctx.tones[id] ?? hash(id)) % PALETTE.length];
+  const tone = ((ctx.tones[id] ?? hash(id)) % TONES) + 1;
   return (
     <span
       aria-hidden
-      className={cx(cls, isMe ? 'bg-lime text-brand-deep' : 'text-white')}
-      style={isMe ? undefined : { backgroundColor: tone }}
+      className={cx(cls, isMe ? 'bg-accent text-accent-ink' : 'text-on-tone')}
+      style={isMe ? undefined : { backgroundColor: `var(--tone-${tone})` }}
     >
-      {initials(name)}
+      {initials(name, size === 'xs' ? 1 : 2)}
     </span>
   );
 }

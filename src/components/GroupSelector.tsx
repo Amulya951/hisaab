@@ -35,7 +35,7 @@ export function GroupSelector({ activeId, onNewGroup }: { activeId: string; onNe
       <button
         type="button"
         onClick={onNewGroup}
-        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full border border-dashed border-muted/50 px-3.5 text-sm font-medium text-muted transition hover:text-ink"
+        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-sm border border-dashed border-line-strong px-3 text-sm font-medium text-muted transition hover:text-ink active:scale-[.97]"
       >
         <Plus className="size-4" /> New group
       </button>

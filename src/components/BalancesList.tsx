@@ -43,7 +43,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
     <div className="space-y-6 px-4">
       <section aria-labelledby="settle-heading">
         <div className="mb-2 flex items-baseline justify-between">
-          <h3 id="settle-heading" className="font-semibold">
+          <h3 id="settle-heading" className="font-display text-lg font-medium">
             Settle up
           </h3>
           {transfers.length > 0 && (
@@ -54,7 +54,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
         </div>
         {transfers.length === 0 ? (
           <div className={cx(card, 'flex items-center gap-3 p-4')}>
-            <span className="text-2xl" aria-hidden>
+            <span className="text-xl" aria-hidden>
               🎉
             </span>
             <div>
@@ -72,7 +72,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
       </section>
 
       <section aria-labelledby="bal-heading">
-        <h3 id="bal-heading" className="mb-2 font-semibold">
+        <h3 id="bal-heading" className="mb-2 font-display text-lg font-medium">
           Balances
         </h3>
         <ul className={cx(card, 'divide-y divide-line')}>
@@ -87,7 +87,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
                     'settled up'
                   ) : (
                     <>
-                      <span className="block text-[11px] uppercase tracking-wide opacity-80">
+                      <span className="block text-xs uppercase tracking-wide opacity-80">
                         {b > 0 ? 'gets back' : 'owes'}
                       </span>
                       <span className="font-semibold tabular-nums">{formatINR(Math.abs(b))}</span>

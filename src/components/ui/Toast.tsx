@@ -36,7 +36,7 @@ export function Toaster() {
       {message && (
         <div
           key={key}
-          className="animate-sheet rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-sm font-medium text-ink shadow-xl"
+          className="animate-sheet rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink shadow-float"
         >
           {message}
         </div>

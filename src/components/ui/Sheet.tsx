@@ -51,17 +51,17 @@ export function Sheet({ open, onClose, title, children, footer }: SheetProps) {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="animate-fade absolute inset-0 bg-black/60 backdrop-blur-[2px]" onClick={onClose} aria-hidden />
+      <div className="animate-fade absolute inset-0 bg-scrim backdrop-blur-[2px]" onClick={onClose} aria-hidden />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="animate-sheet relative flex max-h-[92dvh] w-full flex-col rounded-t-3xl border border-line bg-surface shadow-2xl sm:max-w-md sm:rounded-3xl"
+        className="animate-sheet relative flex max-h-[92dvh] w-full flex-col rounded-t-lg border border-line bg-surface shadow-float sm:max-w-md sm:rounded-lg"
       >
         {/* Drag-handle look on phones (visual only) */}
         <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-line sm:hidden" aria-hidden />
         <div className="flex items-center justify-between gap-2 px-5 pt-2 pb-1 sm:pt-4">
-          <h2 id={titleId} className="text-lg font-semibold">
+          <h2 id={titleId} className="font-display text-lg font-medium">
             {title}
           </h2>
           <button type="button" onClick={onClose} aria-label="Close" className={btn.icon}>

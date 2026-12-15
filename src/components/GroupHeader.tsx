@@ -20,14 +20,9 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
 
   return (
     <section className={cx(card, 'relative mx-4 overflow-hidden p-5')}>
-      {/* Subtle brand glow, echoing the icon's gradient */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-brand/30 blur-3xl dark:bg-brand/40"
-      />
       <div className="relative flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-xl font-bold tracking-tight">{group.name}</h2>
+          <h2 className="truncate font-display text-xl font-medium">{group.name}</h2>
           <p className="text-sm text-muted">
             {activeMembers.length} {activeMembers.length === 1 ? 'person' : 'people'}
             {spent > 0 && <> · {formatINR(spent)} spent</>}
@@ -40,12 +35,12 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
       </div>
 
       <div className="relative mt-5">
-        <p className="text-sm text-muted">
+        <p className="font-display text-base text-muted">
           {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entries.length ? 'You’re all square' : 'Nothing yet'}
         </p>
         <p
           className={cx(
-            'mt-0.5 text-4xl font-bold tracking-tight tabular-nums',
+            'mt-1 text-display font-semibold tabular-nums',
             mine > 0 ? 'text-pos' : mine < 0 ? 'text-neg' : 'text-ink',
           )}
         >

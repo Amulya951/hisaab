@@ -34,7 +34,7 @@ export function SettlementCard({
       : null;
 
   return (
-    <li className="flex items-center gap-3 rounded-2xl bg-surface-2/70 p-3">
+    <li className="flex items-center gap-3 rounded-md bg-surface-2/70 p-3">
       <div className="flex items-center gap-1" aria-hidden>
         <Avatar id={from} name={fromName} size="sm" />
         <ArrowRight className="size-3.5 text-muted" />
@@ -48,7 +48,7 @@ export function SettlementCard({
         </p>
         <p
           className={cx(
-            'font-bold tabular-nums',
+            'font-semibold tabular-nums',
             to === me ? 'text-pos' : from === me ? 'text-neg' : 'text-ink',
           )}
         >

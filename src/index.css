@@ -4,69 +4,203 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Semantic colour tokens. Components use bg-surface / text-muted / text-pos etc.
- * and never hard-code light/dark pairs; the variables below switch per theme.
- * Brand colours are sampled from the app icon.
+ * ─── Fonts ──────────────────────────────────────────────────────────────────
+ * Self-hosted (work offline in the PWA, no third-party request).
+ *   Geist     — UI, body and EVERY amount: it has tabular figures and the ₹ sign
+ *               (₹ lives in the latin-ext file, fetched only when ₹ is on screen).
+ *   Fraunces  — headings, group names and labels. It has no tabular figures,
+ *               so it is never used for amounts.
+ * The "Fallback" faces are local fonts resized to the same metrics, so text
+ * doesn't jump when the web font arrives (no layout shift).
+ */
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Geist';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/geist/files/geist-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F,
+    U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Fraunces';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-opsz-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+/* Metrics measured against the web fonts (see the redesign notes); Arial/Georgia are on Windows, macOS and iOS. */
+@font-face {
+  font-family: 'Geist Fallback';
+  src: local('Arial'), local('ArialMT'), local('Helvetica'), local('Roboto');
+  size-adjust: 104.31%;
+  ascent-override: 96.34%;
+  descent-override: 28.28%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Fraunces Fallback';
+  src: local('Georgia');
+  size-adjust: 116.22%;
+  ascent-override: 84.15%;
+  descent-override: 21.94%;
+  line-gap-override: 0%;
+}
+
+/*
+ * ─── Design tokens ──────────────────────────────────────────────────────────
+ * The ONLY place colours, radii, type sizes and shadows are defined. Tailwind's
+ * default palette, radii, sizes and shadows are switched off, so components
+ * can't drift from the system: they use bg-surface, text-muted, rounded-md…
+ * Both themes drive the same names (values below, under :root and .dark).
  */
 @theme inline {
+  --color-*: initial;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-pos: var(--pos);
   --color-neg: var(--neg);
+  --color-gold: var(--gold);
+  --color-gold-ink: var(--gold-ink);
   --color-danger: var(--danger);
-  --color-brand: #0f6b50;
-  --color-brand-deep: #06362b;
-  --color-lime: #b8f25c;
+  --color-danger-ink: var(--danger-ink);
+  --color-on-tone: var(--on-tone);
+  --color-scrim: var(--scrim);
+  --color-focus: var(--focus);
 
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --shadow-*: initial;
+  --shadow-float: var(--float-shadow);
 }
 
+@theme {
+  --font-sans: 'Geist', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Fraunces', 'Fraunces Fallback', Georgia, ui-serif, serif;
+
+  /* Radius by element type: chips/badges · buttons/inputs/tiles · cards/sheets */
+  --radius-*: initial;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+
+  /* Six-step type scale */
+  --text-*: initial;
+  --text-xs: 0.75rem; /* 12 meta, labels */
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem; /* 14 secondary */
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem; /* 16 body, row titles, inputs */
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem; /* 20 section + sheet titles */
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.75rem; /* 28 page titles */
+  --text-xl--line-height: 2.125rem;
+  --text-display: 2.75rem; /* 44 the big amounts */
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.02em;
+}
+
+/* Light: warm paper, ink green-black, deep ink green, red ink. The primary theme. */
 :root {
-  --bg: #f2f5f3;
-  --surface: #ffffff;
-  --surface-2: #e9efec;
-  --line: #dbe3df;
-  --ink: #0b1f18;
-  --muted: #5d7068;
-  --accent: #0f6b50;
-  --accent-ink: #ffffff;
-  --pos: #0f7a52;
-  --neg: #c2410c;
-  --danger: #dc2626;
+  --bg: #fbf8f1;
+  --surface: #fffdf8;
+  --surface-2: #f3eee3;
+  --line: #e3dccd; /* hairline rules (decorative) */
+  --line-strong: #8e8676; /* outlines that identify a control: ≥3:1 */
+  --ink: #14251d;
+  --muted: #5e665f;
+  --accent: #1b5e43;
+  --accent-ink: #fbf8f1;
+  --pos: #1b5e43;
+  --neg: #b3261e;
+  --gold: #c98a1b; /* marks only (stamp, rules); too light for text */
+  --gold-ink: #8a5a0b; /* gold that passes AA as text */
+  --danger: #b3261e;
+  --danger-ink: #fffdf8;
+  --on-tone: #ffffff; /* initials on avatar tones */
+  --scrim: rgb(20 19 16 / 0.42);
+  --focus: #1b5e43;
+  --float-shadow: 0 1px 2px rgb(20 37 29 / 0.06), 0 12px 32px -8px rgb(20 37 29 / 0.22);
+  /* Avatar tones: muted inks that keep white initials ≥4.5:1 in both themes */
+  --tone-1: #2f6f8f;
+  --tone-2: #8f4f6f;
+  --tone-3: #6a5acd;
+  --tone-4: #a0522d;
+  --tone-5: #2e7d6b;
+  --tone-6: #8a6d1f;
+  --tone-7: #4f6fa8;
+  --tone-8: #9c4a4a;
   color-scheme: light;
 }
 
+/* Dark: warm dark ink, same hues raised for contrast; accent is moss, not neon. */
 .dark {
-  --bg: #06110d;
-  --surface: #0c1d17;
-  --surface-2: #132a22;
-  --line: #1d3a2f;
-  --ink: #e8f1ec;
-  --muted: #8ba69a;
-  --accent: #b8f25c;
-  --accent-ink: #06362b;
-  --pos: #b8f25c;
-  --neg: #ff8f7a;
-  --danger: #f87171;
+  --bg: #141310;
+  --surface: #1c1a16;
+  --surface-2: #26231e;
+  --line: #34302a;
+  --line-strong: #787164;
+  --ink: #ece6da;
+  --muted: #a59f92;
+  --accent: #8fb996;
+  --accent-ink: #141310;
+  --pos: #8fb996;
+  --neg: #ee8b80;
+  --gold: #ddb25e;
+  --gold-ink: #ddb25e;
+  --danger: #ee8b80;
+  --danger-ink: #141310;
+  --on-tone: #ffffff;
+  --scrim: rgb(0 0 0 / 0.6);
+  --focus: #8fb996;
+  --float-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 40px -8px rgb(0 0 0 / 0.55);
   color-scheme: dark;
 }
 
-html,
-body {
-  background: var(--bg);
-  color: var(--ink);
-  -webkit-tap-highlight-color: transparent;
+@layer base {
+  html,
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    /* Every amount (and every other number) uses fixed-width digits, so values don't jitter. */
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overscroll-behavior-y: contain;
+  }
+
+  /* One visible focus ring for every interactive element (keyboard only). */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 }
 
-body {
-  font-family: var(--font-sans);
-  overscroll-behavior-y: contain;
+/* The user's app icon keeps its own squircle corner at any size. */
+.app-icon {
+  border-radius: 22.5%;
 }
 
 /* Hide scrollbars on horizontally scrolling chip rows but keep them scrollable. */

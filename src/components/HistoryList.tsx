@@ -111,7 +111,7 @@ function splitEmoji(text: string): { icon: string; label: string } {
 function Unsynced({ view, id }: { view: GroupView; id: string }) {
   if (!view.pendingIds.has(id)) return null;
   return (
-    <span className="ml-1 inline-flex items-center gap-0.5 align-middle text-[10px] text-muted" title="Saved on this device, not synced yet">
+    <span className="ml-1 inline-flex items-center gap-0.5 align-middle text-xs text-muted" title="Saved on this device, not synced yet">
       <CloudUpload className="size-3" aria-hidden />
       <span className="sr-only">not synced yet</span>
     </span>
@@ -150,7 +150,7 @@ function ExpenseItem({
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-surface-2 text-lg" aria-hidden>
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-lg" aria-hidden>
             {icon}
           </span>
           <span className="min-w-0 flex-1">
@@ -166,7 +166,7 @@ function ExpenseItem({
           <span className="shrink-0 text-right">
             {net !== 0 ? (
               <>
-                <span className={cx('block text-[11px]', net > 0 ? 'text-pos' : 'text-neg')}>
+                <span className={cx('block text-xs', net > 0 ? 'text-pos' : 'text-neg')}>
                   {net > 0 ? 'you lent' : 'you borrowed'}
                 </span>
                 <span className={cx('block text-sm font-semibold tabular-nums', net > 0 ? 'text-pos' : 'text-neg')}>
@@ -219,7 +219,7 @@ function SettlementItem({ settlement: s, view, onDelete }: { settlement: Settlem
   const addedBy = view.addedBy(s);
   return (
     <li className="flex items-center gap-3 py-3 pr-1 pl-4">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-2xl bg-accent/15 text-lg" aria-hidden>
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent/15 text-lg" aria-hidden>
         🤝
       </span>
       <span className="min-w-0 flex-1">
@@ -233,7 +233,7 @@ function SettlementItem({ settlement: s, view, onDelete }: { settlement: Settlem
         </span>
       </span>
       <span className="shrink-0 text-right">
-        {mine && <span className="block text-[11px] text-muted">{mine}</span>}
+        {mine && <span className="block text-xs text-muted">{mine}</span>}
         <span className="block text-sm font-semibold tabular-nums">{formatINR(s.amount)}</span>
       </span>
       {view.canEdit(s) && (

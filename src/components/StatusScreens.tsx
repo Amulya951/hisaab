@@ -11,9 +11,9 @@ export function AuthLayout({ children, subtitle }: { children: ReactNode; subtit
           alt=""
           width={72}
           height={72}
-          className="mx-auto size-18 rounded-[22px] shadow-2xl shadow-brand/40"
+          className="app-icon mx-auto size-18"
         />
-        <h1 className="mt-4 text-2xl font-bold tracking-tight">Hisaab</h1>
+        <h1 className="mt-4 font-display text-xl font-medium">Hisaab</h1>
         <p className="mt-1 text-sm text-muted">{subtitle ?? 'Split without the paywall'}</p>
       </div>
       {children}
@@ -25,7 +25,7 @@ export function AuthLayout({ children, subtitle }: { children: ReactNode; subtit
 export function Splash({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4" role="status">
-      <img src="/icons/icon-192.png" alt="" width={64} height={64} className="size-16 animate-pulse rounded-[20px]" />
+      <img src="/icons/icon-192.png" alt="" width={64} height={64} className="app-icon size-16 motion-safe:animate-pulse" />
       <span className="text-sm text-muted">{label}</span>
     </div>
   );
@@ -35,7 +35,7 @@ export function Splash({ label = 'Loading…' }: { label?: string }) {
 export function SetupNeeded() {
   return (
     <AuthLayout subtitle="Almost ready">
-      <div className="rounded-3xl border border-line bg-surface p-5 text-sm">
+      <div className="rounded-lg border border-line bg-surface p-5 text-sm">
         <p className="font-semibold">This copy of Hisaab isn't connected to Firebase yet.</p>
         <p className="mt-2 text-muted">
           If you run this site: add the <code className="text-ink">VITE_FIREBASE_*</code> environment variables in your

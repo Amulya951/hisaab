@@ -128,14 +128,14 @@ function ProfileBody() {
       <div className="-mx-2 flex flex-col border-t border-line pt-3">
         <button
           type="button"
-          className="flex h-12 items-center gap-4 rounded-2xl px-3 text-left font-medium transition hover:bg-surface-2"
+          className="flex h-12 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2"
           onClick={backup}
         >
           <Download className="size-5 text-muted" /> Download a backup (JSON)
         </button>
         <button
           type="button"
-          className="flex h-12 items-center gap-4 rounded-2xl px-3 text-left font-medium text-danger transition hover:bg-surface-2"
+          className="flex h-12 items-center gap-4 rounded-md px-3 text-left font-medium text-danger transition hover:bg-surface-2"
           onClick={() => void signOutUser()}
         >
           <LogOut className="size-5" /> Sign out
@@ -181,7 +181,7 @@ function PasswordSection() {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-3 rounded-2xl bg-surface-2/60 p-4" noValidate>
+    <form onSubmit={submit} className="space-y-3 rounded-md bg-surface-2/60 p-4" noValidate>
       <p className="font-semibold">Change password</p>
       <input
         className={input}

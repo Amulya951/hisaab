@@ -160,7 +160,7 @@ function ExpenseFormBody({
   return (
     <form id="expense-form" onSubmit={submit} className="space-y-6" noValidate>
       {members.length === 1 && onManageMembers && (
-        <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
+        <div className="flex items-center gap-3 rounded-md bg-surface-2 p-3 text-sm">
           <span className="flex-1 text-muted">It's just you in this group so far.</span>
           <button type="button" className={btn.small} onClick={onManageMembers}>
             Add friends
@@ -174,7 +174,7 @@ function ExpenseFormBody({
           Amount in rupees
         </label>
         <div className="flex items-baseline justify-center gap-1">
-          <span className="text-3xl font-semibold text-muted">₹</span>
+          <span className="text-xl font-medium text-muted">₹</span>
           <input
             id="amount"
             ref={amountRef}
@@ -188,7 +188,7 @@ function ExpenseFormBody({
             autoComplete="off"
             // Grow with the typed value so the ₹ sign hugs the number.
             style={{ width: `${Math.max(amountStr.length, 1) + 0.5}ch` }}
-            className="max-w-full min-w-[1.5ch] bg-transparent text-center text-5xl font-bold tracking-tight tabular-nums outline-none placeholder:text-muted/40"
+            className="max-w-full min-w-[1.5ch] bg-transparent text-center text-display font-semibold tabular-nums outline-none placeholder:text-muted/40"
           />
         </div>
         {submitted && error && (amount === null || amount === 0) && (
@@ -243,7 +243,7 @@ function ExpenseFormBody({
         <div className="mb-2 flex items-center justify-between">
           <legend className={cx(label, 'mb-0')}>Split</legend>
           {/* Equal / exact toggle */}
-          <div role="radiogroup" aria-label="Split mode" className="flex rounded-full bg-surface-2 p-0.5 text-xs font-semibold">
+          <div role="radiogroup" aria-label="Split mode" className="flex rounded-md bg-surface-2 p-0.5 text-xs font-semibold">
             {(['equal', 'exact'] as const).map((m) => (
               <button
                 key={m}
@@ -252,7 +252,7 @@ function ExpenseFormBody({
                 aria-checked={mode === m}
                 onClick={() => setMode(m)}
                 className={cx(
-                  'rounded-full px-3 py-1.5 transition',
+                  'rounded-sm px-3 py-1.5 transition',
                   mode === m ? 'bg-accent text-accent-ink' : 'text-muted hover:text-ink',
                 )}
               >
@@ -322,7 +322,7 @@ function ExpenseFormBody({
               <div className="sticky -bottom-5 -mx-5 mt-3 bg-surface px-5 pt-1 pb-3">
               <div
                 className={cx(
-                  'flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm',
+                  'flex items-center justify-between rounded-md px-4 py-2.5 text-sm',
                   exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
                 )}
               >

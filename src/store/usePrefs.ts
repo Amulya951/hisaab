@@ -24,19 +24,26 @@ interface Prefs {
   setPendingJoin: (token: string | null) => void;
 }
 
-/** Carries the theme over from v1 the first time this runs. */
-function legacyTheme(): Theme {
+/**
+ * First-run theme. New visitors get light, the primary theme. Someone coming
+ * from v1 keeps what they had there (v1 defaulted to dark). Anyone who has used
+ * v2 already has their theme saved under "hisaab-prefs", which overrides this.
+ * index.html's no-flash script makes the same decision before first paint.
+ */
+function initialTheme(): Theme {
   try {
-    return JSON.parse(localStorage.getItem('hisaab') ?? '{}')?.state?.theme === 'light' ? 'light' : 'dark';
+    const v1 = localStorage.getItem('hisaab');
+    if (v1 === null) return 'light';
+    return JSON.parse(v1)?.state?.theme === 'light' ? 'light' : 'dark';
   } catch {
-    return 'dark';
+    return 'light';
   }
 }
 
 export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
-      theme: legacyTheme(),
+      theme: initialTheme(),
       activeGroupId: null,
       pendingJoin: null,
       setTheme: (theme) => set({ theme }),
