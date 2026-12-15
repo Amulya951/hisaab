@@ -68,13 +68,15 @@ export function Avatar({
   }
 
   const tone = ((ctx.tones[id] ?? hash(id)) % TONES) + 1;
+  // The initials are drawn by CSS (::before), not written as text: a monogram is a picture of the
+  // person, like the photo it stands in for. So a button holding an avatar is named by its own
+  // label ("Members", "Your account"), and voice control and find-in-page aren't confused by "AM".
   return (
     <span
       aria-hidden
-      className={cx(cls, isMe ? 'bg-accent text-accent-ink' : 'text-on-tone')}
+      data-initials={initials(name, size === 'xs' ? 1 : 2)}
+      className={cx(cls, 'before:content-[attr(data-initials)]', isMe ? 'bg-accent text-accent-ink' : 'text-on-tone')}
       style={isMe ? undefined : { backgroundColor: `var(--tone-${tone})` }}
-    >
-      {initials(name, size === 'xs' ? 1 : 2)}
-    </span>
+    />
   );
 }

@@ -183,9 +183,10 @@ function ExpenseFormBody({
           {/*
             The input takes the exact width of its text: an invisible copy of the value sits in the
             same grid cell and sizes it. (A width in ch guessed wrong for "." and ",", which left a
-            gap between ₹ and the number.) pr-0.5 leaves room for the caret.
+            gap between ₹ and the number.) pr-0.5 leaves room for the caret. The input draws no
+            outline, so the underline marks focus instead; it is always 2px so nothing moves.
           */}
-          <span className="inline-grid max-w-[calc(100%-2rem)] min-w-0">
+          <span className="inline-grid max-w-[calc(100%-2rem)] min-w-0 border-b-2 border-transparent transition-colors focus-within:border-focus">
             <span
               aria-hidden
               className="invisible col-start-1 row-start-1 overflow-hidden pr-0.5 text-display font-semibold whitespace-pre tabular-nums"

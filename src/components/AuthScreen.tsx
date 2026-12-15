@@ -186,7 +186,7 @@ export function AuthScreen() {
         )}
       </form>
 
-      <p className="mt-8 text-center text-xs text-muted/80">
+      <p className="mt-8 text-center text-xs text-muted">
         {mode === 'signup'
           ? "We'll email you a link to confirm it's really you."
           : 'Passwords are handled by Firebase Authentication and never stored by Hisaab.'}

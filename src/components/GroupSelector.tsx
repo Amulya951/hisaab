@@ -11,8 +11,10 @@ export function GroupSelector({ activeId, onNewGroup }: { activeId: string; onNe
   const activeRef = useRef<HTMLButtonElement>(null);
 
   // Keep the selected chip visible, e.g. right after creating a group at the end of the row.
+  // Glides there, or jumps straight there with reduced motion on.
   useEffect(() => {
-    activeRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    activeRef.current?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   }, [activeId]);
 
   return (
