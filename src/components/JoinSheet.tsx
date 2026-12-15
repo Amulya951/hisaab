@@ -64,7 +64,7 @@ function JoinBody({ token }: { token: string }) {
     setJoinError('');
     try {
       await joinWithInvite(invite);
-      toast(`Joined "${invite.groupName}" 🎉`);
+      toast(`Joined "${invite.groupName}"`);
       open(invite.groupId);
     } catch (err) {
       const code = (err as { code?: string })?.code;

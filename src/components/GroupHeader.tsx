@@ -51,7 +51,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
       <div className="relative mt-5 grid grid-cols-2 gap-2">
         <button type="button" onClick={onMembers} className={btn.small} aria-label="Members and invites">
           {activeMembers.length > 1 ? (
-            <span className="flex -space-x-2" aria-hidden>
+            <span className="flex -space-x-1.5" aria-hidden>
               {activeMembers.slice(0, 3).map((m) => (
                 <span key={m.id} className="rounded-full ring-2 ring-surface-2">
                   <Avatar id={m.id} name={view.fullNameOf(m.id)} size="xs" />

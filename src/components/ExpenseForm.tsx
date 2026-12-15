@@ -6,12 +6,12 @@ import { checkExactSplit, splitEqually, withoutZeroShares } from '../lib/split';
 import { addExpense, updateExpense } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
+import { ExpenseIcon } from './ui/icons';
+import { QUICK_EXPENSES } from './ui/iconKeys';
 import { Avatar } from './ui/Avatar';
 import { toast } from './ui/Toast';
 import { btn, chip, cx, input, label } from './ui/styles';
 
-/** One-tap descriptions for the most common expenses. */
-const QUICK = ['🍕 Food', '☕ Chai', '🚕 Cab', '🛒 Groceries', '🎬 Movie', '⛽ Fuel'];
 
 interface Props {
   open: boolean;
@@ -214,9 +214,16 @@ function ExpenseFormBody({
           autoComplete="off"
         />
         <div className="no-scrollbar -mx-5 mt-2 flex gap-2 overflow-x-auto px-5">
-          {QUICK.map((q) => (
-            <button key={q} type="button" className={chip(description === q)} onClick={() => setDescription(q)}>
-              {q}
+          {/* One-tap descriptions for the most common expenses (saves the plain word). */}
+          {QUICK_EXPENSES.map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              className={chip(description === q.label)}
+              onClick={() => setDescription(q.label)}
+            >
+              <ExpenseIcon icon={q.icon} className="size-4" />
+              {q.label}
             </button>
           ))}
         </div>
@@ -330,7 +337,11 @@ function ExpenseFormBody({
                   {formatINR(exact.assigned)} of {formatINR(amount)}
                 </span>
                 <span className={cx('font-semibold', exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink')}>
-                  {exact.ok ? '✓ Adds up' : exact.remaining > 0 ? `${formatINR(exact.remaining)} left` : `${formatINR(-exact.remaining)} over`}
+                  {exact.ok ? (
+                    <span className="inline-flex items-center gap-1">
+                      <Check className="size-4" aria-hidden /> Adds up
+                    </span>
+                  ) : exact.remaining > 0 ? `${formatINR(exact.remaining)} left` : `${formatINR(-exact.remaining)} over`}
                 </span>
               </div>
               </div>

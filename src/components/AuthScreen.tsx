@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Mail } from 'lucide-react';
+import { Eye, EyeOff, Mail, UserPlus } from 'lucide-react';
 import { MIN_PASSWORD, authErrorMessage, resetPassword, signIn, signUp } from '../firebase/auth';
 import { usePrefs } from '../store/usePrefs';
 import { AuthLayout } from './StatusScreens';
@@ -57,8 +57,11 @@ export function AuthScreen() {
   return (
     <AuthLayout>
       {invited && mode !== 'reset' && (
-        <p className="mb-5 rounded-md bg-accent/15 p-3 text-center text-sm text-ink">
-          🎉 You've been invited to a group. {mode === 'signup' ? 'Create an account' : 'Sign in'} to join it.
+        <p className="mb-5 flex items-start gap-2 rounded-md bg-accent/15 p-3 text-sm text-ink">
+          <UserPlus className="mt-0.5 size-4 shrink-0 text-pos" aria-hidden />
+          <span>
+            You've been invited to a group. {mode === 'signup' ? 'Create an account' : 'Sign in'} to join it.
+          </span>
         </p>
       )}
 

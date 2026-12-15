@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ChevronDown, CloudUpload, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, CloudUpload, HandCoins, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Settlement } from '../types';
 import { formatINR } from '../lib/money';
 import { removeEntry } from '../firebase/actions';
@@ -8,6 +8,8 @@ import { dayLabel, timeLabel } from '../utils/date';
 import { ExpenseForm } from './ExpenseForm';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
+import { ExpenseIcon } from './ui/icons';
+import { expenseIcon } from './ui/iconKeys';
 import { toast } from './ui/Toast';
 import { btn, card, cx } from './ui/styles';
 
@@ -22,7 +24,7 @@ export function HistoryList({ view }: { view: GroupView }) {
 
   if (view.entries.length === 0) {
     return (
-      <EmptyState emoji="📭" title="Nothing here yet">
+      <EmptyState icon={Inbox} title="Nothing here yet">
         Expenses and payments anyone in the group records will show up here, newest first.
       </EmptyState>
     );
@@ -101,11 +103,6 @@ export function HistoryList({ view }: { view: GroupView }) {
   );
 }
 
-/** Pulls a leading emoji (e.g. from the "🍕 Food" quick chips) out to use as the row icon. */
-function splitEmoji(text: string): { icon: string; label: string } {
-  const m = text.match(/^(\p{Extended_Pictographic}️?)\s*(.*)$/u);
-  return m ? { icon: m[1]!, label: m[2] || text } : { icon: '🧾', label: text };
-}
 
 /** Small "not uploaded yet" marker for entries saved offline. */
 function Unsynced({ view, id }: { view: GroupView; id: string }) {
@@ -130,7 +127,8 @@ function ExpenseItem({
   onDelete: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { icon, label } = splitEmoji(e.description);
+  // Icon from the description; a leading emoji from the old quick chips is shown as its icon instead.
+  const { key: icon, label } = expenseIcon(e.description);
   const people = Object.keys(e.shares).length;
   const canEdit = view.canEdit(e);
   const addedBy = view.addedBy(e);
@@ -150,8 +148,8 @@ function ExpenseItem({
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
         >
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-lg" aria-hidden>
-            {icon}
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-surface-2 text-muted" aria-hidden>
+            <ExpenseIcon icon={icon} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-medium">
@@ -219,8 +217,8 @@ function SettlementItem({ settlement: s, view, onDelete }: { settlement: Settlem
   const addedBy = view.addedBy(s);
   return (
     <li className="flex items-center gap-3 py-3 pr-1 pl-4">
-      <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent/15 text-lg" aria-hidden>
-        🤝
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-accent/15 text-pos" aria-hidden>
+        <HandCoins className="size-5" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate font-medium">

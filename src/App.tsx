@@ -26,6 +26,8 @@ import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Toaster, toast } from './components/ui/Toast';
 import { AvatarContext, type AvatarInfo } from './components/ui/Avatar';
 import { btn, chip, cx } from './components/ui/styles';
+import { ExpenseIcon } from './components/ui/icons';
+import { GROUP_PRESETS } from './components/ui/iconKeys';
 
 export default function App() {
   const theme = usePrefs((s) => s.theme);
@@ -92,7 +94,7 @@ function Home() {
     if (!view) return;
     // Real names (not "You"): this text is pasted for other people to read.
     const ok = await copyText(buildSummaryText({ ...view, nameOf: view.fullNameOf }));
-    toast(ok ? 'Summary copied. Paste it in WhatsApp 📋' : "Couldn't copy on this browser");
+    toast(ok ? 'Summary copied. Paste it in WhatsApp.' : "Couldn't copy on this browser");
   };
 
   const removeGroup = async () => {
@@ -138,9 +140,7 @@ function Home() {
               {/* Nudge to invite friends: a group with only you can't split anything */}
               {view.activeMembers.length === 1 && (
                 <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-dashed border-line-strong p-3 text-sm">
-                  <span className="text-lg" aria-hidden>
-                    👥
-                  </span>
+                  <Users className="size-5 shrink-0 text-muted" aria-hidden />
                   <span className="flex-1 text-muted">Invite friends to start splitting.</span>
                   <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
                     Invite
@@ -309,9 +309,10 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
 
       <p className="mt-8 mb-3 text-xs font-semibold uppercase tracking-wider text-muted">Or start with</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {['🏠 PG', '🏖️ Goa trip', '🍱 Office lunch'].map((s) => (
-          <button key={s} type="button" className={chip(false)} onClick={() => onCreate(s)}>
-            {s}
+        {GROUP_PRESETS.slice(0, 3).map((s) => (
+          <button key={s.label} type="button" className={chip(false)} onClick={() => onCreate(s.label)}>
+            <ExpenseIcon icon={s.icon} className="size-4" />
+            {s.label}
           </button>
         ))}
       </div>

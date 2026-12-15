@@ -191,6 +191,11 @@
     overscroll-behavior-y: contain;
   }
 
+  /* Every icon in the app shares one stroke weight (lucide sets it as an attribute; CSS wins). */
+  svg.lucide {
+    stroke-width: 1.75;
+  }
+
   /* One visible focus ring for every interactive element (keyboard only). */
   :focus-visible {
     outline: 2px solid var(--focus);

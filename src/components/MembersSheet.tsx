@@ -32,7 +32,7 @@ export function MembersSheet({ open, onClose, view }: { open: boolean; onClose: 
 
 async function shareInvite(text: string) {
   const res = await shareText(text);
-  if (res === 'copied') toast('Invite copied. Paste it in WhatsApp 📋');
+  if (res === 'copied') toast('Invite copied. Paste it in WhatsApp.');
   else if (res === 'failed') toast("Couldn't copy on this browser");
 }
 

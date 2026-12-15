@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, ReceiptText } from 'lucide-react';
 import type { Transfer } from '../types';
 import { formatINR } from '../lib/money';
 import type { GroupView } from '../store/useGroupView';
@@ -7,6 +7,7 @@ import { SettlementCard } from './SettlementCard';
 import { SettleUpSheet } from './SettleUpSheet';
 import { Avatar } from './ui/Avatar';
 import { EmptyState } from './ui/EmptyState';
+import { Stamp } from './ui/Stamp';
 import { btn, card, cx } from './ui/styles';
 
 /** Suggested payments (greedy-simplified) + everyone's net balance. */
@@ -22,7 +23,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
   if (view.entries.length === 0) {
     return (
       <EmptyState
-        emoji="🧾"
+        icon={ReceiptText}
         title="No expenses yet"
         action={
           <button type="button" className={btn.primary} onClick={onAddExpense}>
@@ -53,10 +54,8 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
           )}
         </div>
         {transfers.length === 0 ? (
-          <div className={cx(card, 'flex items-center gap-3 p-4')}>
-            <span className="text-xl" aria-hidden>
-              🎉
-            </span>
+          <div className={cx(card, 'flex items-center gap-4 p-4')}>
+            <Stamp />
             <div>
               <p className="font-semibold">All settled up</p>
               <p className="text-sm text-muted">Nobody owes anybody in this group.</p>
