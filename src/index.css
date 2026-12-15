@@ -68,6 +68,7 @@
 @theme inline {
   --color-*: initial;
   --color-bg: var(--bg);
+  --color-desk: var(--desk);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
@@ -120,6 +121,7 @@
 /* Light: warm paper, ink green-black, deep ink green, red ink. The primary theme. */
 :root {
   --bg: #fbf8f1;
+  --desk: #efe9dd; /* outside the 1600px desktop frame, no text on it */
   --surface: #fffdf8;
   --surface-2: #f3eee3;
   --line: #e3dccd; /* hairline rules (decorative) */
@@ -153,6 +155,7 @@
 /* Dark: warm dark ink, same hues raised for contrast; accent is moss, not neon. */
 .dark {
   --bg: #141310;
+  --desk: #0d0c0a;
   --surface: #1c1a16;
   --surface-2: #26231e;
   --line: #34302a;

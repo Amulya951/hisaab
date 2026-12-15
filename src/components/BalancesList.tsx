@@ -62,7 +62,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
             </div>
           </div>
         ) : (
-          <ul className="space-y-2">
+          <ul className="@container space-y-2">
             {transfers.map((t) => (
               <SettlementCard key={`${t.from}-${t.to}`} transfer={t} view={view} onSettle={openSettle} />
             ))}

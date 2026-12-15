@@ -1,15 +1,11 @@
-import { Moon, Sun } from 'lucide-react';
 import { useCloud } from '../store/useCloud';
-import { usePrefs } from '../store/usePrefs';
 import { Avatar } from './ui/Avatar';
-import { btn } from './ui/styles';
+import { ThemeToggle } from './ThemeToggle';
 
+/** Phone and tablet header. On desktop the left rail carries the same mark, theme switch and account. */
 export function Header({ onProfile }: { onProfile: () => void }) {
-  const theme = usePrefs((s) => s.theme);
-  const setTheme = usePrefs((s) => s.setTheme);
   const user = useCloud((s) => s.user);
   const profile = useCloud((s) => (s.user ? s.profiles[s.user.uid] : undefined));
-  const next = theme === 'dark' ? 'light' : 'dark';
   const myName = profile?.name ?? user?.displayName ?? user?.email ?? '';
 
   return (
@@ -21,15 +17,7 @@ export function Header({ onProfile }: { onProfile: () => void }) {
           <h1 className="font-display text-lg font-medium">Hisaab</h1>
           <p className="text-xs text-muted">Split without the paywall</p>
         </div>
-        <button
-          type="button"
-          className={`${btn.icon} ml-auto`}
-          onClick={() => setTheme(next)}
-          aria-label={`Switch to ${next} mode`}
-          title={`Switch to ${next} mode`}
-        >
-          {theme === 'dark' ? <Sun className="size-5" /> : <Moon className="size-5" />}
-        </button>
+        <ThemeToggle className="ml-auto" />
         {user && (
           <button
             type="button"

@@ -20,6 +20,9 @@ import { JoinSheet } from './components/JoinSheet';
 import { AuthScreen } from './components/AuthScreen';
 import { VerifyEmailScreen } from './components/VerifyEmailScreen';
 import { SetupNeeded, Splash } from './components/StatusScreens';
+import { Rail } from './components/layout/Rail';
+import { SidePanel } from './components/layout/SidePanel';
+import { DESKTOP_QUERY, useMediaQuery } from './utils/useMediaQuery';
 import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
@@ -73,6 +76,7 @@ type OpenSheet =
 function Home() {
   const groupsLoaded = useCloud((s) => s.groupsLoaded);
   const view = useActiveGroupView();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
 
   const [tab, setTab] = useState<Tab>('balances');
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -81,7 +85,10 @@ function Home() {
   const close = () => setSheet(null);
 
   const avatarInfo = useMemo<AvatarInfo>(
-    () => (view ? { tones: view.tones, meId: view.meId, photoOf: view.photoOf } : { tones: {}, meId: null, photoOf: () => null }),
+    () =>
+      view
+        ? { tones: view.tones, meId: view.meId, photoOf: view.photoOf }
+        : { tones: {}, meId: null, photoOf: () => null },
     [view],
   );
 
@@ -114,9 +121,183 @@ function Home() {
     }
   };
 
+  // ---- Pieces shared by the phone and desktop layouts ----
+
+  const loading = (
+    <p className="px-6 pt-16 text-center text-sm text-muted" role="status">
+      Loading your groups…
+    </p>
+  );
+
+  const groupHeader = view && (
+    <GroupHeader
+      view={view}
+      onMembers={() => setSheet('members')}
+      onCopySummary={copySummary}
+      onOptions={() => setSheet('groupOptions')}
+    />
+  );
+
+  // Nudge to invite friends: a group with only you can't split anything
+  const nudge = view && view.activeMembers.length === 1 && (
+    <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-dashed border-line-strong p-3 text-sm">
+      <Users className="size-5 shrink-0 text-muted" aria-hidden />
+      <span className="flex-1 text-muted">Invite friends to start splitting.</span>
+      <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
+        Invite
+      </button>
+    </div>
+  );
+
+  const signature = (
+    <p className="px-6 pt-10 text-center text-xs text-muted/80">
+      Synced to your account and shared with your group. Free, no paywall.
+    </p>
+  );
+
+  const sheets = (
+    <>
+      <GroupFormSheet mode="create" open={sheet === 'newGroup'} onClose={close} initialName={newGroupName} />
+      <ProfileSheet open={sheet === 'profile'} onClose={close} />
+      <JoinSheet />
+
+      {view && (
+        <>
+          <ExpenseForm
+            open={sheet === 'expense'}
+            onClose={close}
+            view={view}
+            onManageMembers={() => setSheet('members')}
+          />
+          <MembersSheet open={sheet === 'members'} onClose={close} view={view} />
+          {view.isHost && (
+            <GroupFormSheet mode="rename" open={sheet === 'renameGroup'} onClose={close} group={view.group} />
+          )}
+
+          <Sheet open={sheet === 'groupOptions'} onClose={close} title={view.group.name}>
+            <div className="-mx-2 flex flex-col">
+              {view.isHost && (
+                <OptionRow
+                  icon={<Pencil className="size-5" />}
+                  label="Rename group"
+                  onClick={() => setSheet('renameGroup')}
+                />
+              )}
+              <OptionRow
+                icon={<Users className="size-5" />}
+                label="Members & invites"
+                onClick={() => setSheet('members')}
+              />
+              {view.isHost && (
+                <OptionRow
+                  icon={<Trash2 className="size-5" />}
+                  label={deleting ? 'Deleting…' : 'Delete group'}
+                  danger
+                  onClick={() => !deleting && setSheet('deleteGroup')}
+                />
+              )}
+            </div>
+            {!view.isHost && (
+              <p className="mt-3 px-1 text-xs text-muted">
+                Only the host, {view.fullNameOf(view.group.hostMemberId)}, can rename or delete this group.
+              </p>
+            )}
+          </Sheet>
+
+          <ConfirmDialog
+            open={sheet === 'deleteGroup'}
+            title={`Delete "${view.group.name}"?`}
+            message={
+              <>
+                This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
+                <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
+                undone. Tip: download a backup from your account first.
+              </>
+            }
+            confirmLabel="Delete group"
+            onConfirm={removeGroup}
+            onCancel={() => setSheet('groupOptions')}
+          />
+        </>
+      )}
+    </>
+  );
+
+  // ---- Desktop (lg and up): rail · centre · panel ----
+  if (desktop) {
+    // Keep the panel column while groups load, so the centre doesn't change width when they arrive.
+    const withPanel = !groupsLoaded || view !== null;
+    const count = view?.entries.length ?? 0;
+    return (
+      <AvatarContext.Provider value={avatarInfo}>
+        {/* Past 1600px the page sits on a slightly darker "desk", like a ledger on a table */}
+        <div className="min-h-dvh bg-desk">
+          <div
+            className={cx(
+              'mx-auto grid min-h-dvh max-w-[1600px] bg-bg min-[1600px]:border-x min-[1600px]:border-line',
+              withPanel
+                ? 'grid-cols-[240px_minmax(0,1fr)_320px] xl:grid-cols-[260px_minmax(0,1fr)_340px]'
+                : 'grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)]',
+            )}
+          >
+            <Rail
+              activeId={view?.group.id ?? null}
+              loading={!groupsLoaded}
+              onNewGroup={() => openNewGroup()}
+              onProfile={() => setSheet('profile')}
+            />
+
+            <main className="min-w-0">
+              <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
+                <OfflineBanner />
+                <MigrateBanner />
+
+                {!groupsLoaded ? (
+                  loading
+                ) : view ? (
+                  <>
+                    <div className="mt-3">{groupHeader}</div>
+                    {nudge}
+                    {/* Balances live in the right panel, so History needs no tab here */}
+                    <section aria-labelledby="history-heading" className="mt-8">
+                      <div className="mx-4 mb-3 flex items-baseline justify-between">
+                        <h3 id="history-heading" className="font-display text-lg font-medium">
+                          History
+                        </h3>
+                        {count > 0 && (
+                          <span className="text-xs text-muted">
+                            {count} {count === 1 ? 'entry' : 'entries'}
+                          </span>
+                        )}
+                      </div>
+                      <HistoryList view={view} />
+                    </section>
+                  </>
+                ) : (
+                  <Welcome onCreate={openNewGroup} />
+                )}
+
+                {signature}
+              </div>
+            </main>
+
+            {view ? (
+              <SidePanel view={view} onAddExpense={() => setSheet('expense')} />
+            ) : (
+              withPanel && <div className="border-l border-line" aria-hidden />
+            )}
+          </div>
+        </div>
+        {sheets}
+      </AvatarContext.Provider>
+    );
+  }
+
+  // ---- Phone and tablet: one column, Balances/History tabs, floating Add expense ----
   return (
     <AvatarContext.Provider value={avatarInfo}>
-      <div className="min-h-dvh pb-32">
+      {/* Bottom padding clears the floating button (and the home indicator), so the last row is never covered */}
+      <div className="min-h-dvh pb-[calc(8rem+env(safe-area-inset-bottom))]">
         <Header onProfile={() => setSheet('profile')} />
 
         <main className="mx-auto max-w-xl">
@@ -124,31 +305,18 @@ function Home() {
           <MigrateBanner />
 
           {!groupsLoaded ? (
-            <p className="px-6 pt-16 text-center text-sm text-muted" role="status">
-              Loading your groups…
-            </p>
+            loading
           ) : view ? (
             <>
               <GroupSelector activeId={view.group.id} onNewGroup={() => openNewGroup()} />
-              <GroupHeader
-                view={view}
-                onMembers={() => setSheet('members')}
-                onCopySummary={copySummary}
-                onOptions={() => setSheet('groupOptions')}
-              />
+              {groupHeader}
+              {nudge}
 
-              {/* Nudge to invite friends: a group with only you can't split anything */}
-              {view.activeMembers.length === 1 && (
-                <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-dashed border-line-strong p-3 text-sm">
-                  <Users className="size-5 shrink-0 text-muted" aria-hidden />
-                  <span className="flex-1 text-muted">Invite friends to start splitting.</span>
-                  <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
-                    Invite
-                  </button>
-                </div>
-              )}
-
-              <div role="tablist" aria-label="Group sections" className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-md bg-surface-2 p-1">
+              <div
+                role="tablist"
+                aria-label="Group sections"
+                className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-md bg-surface-2 p-1"
+              >
                 {(['balances', 'history'] as const).map((t) => (
                   <button
                     key={t}
@@ -163,7 +331,10 @@ function Home() {
                   >
                     {t === 'balances' ? 'Balances' : 'History'}
                     {t === 'history' && view.entries.length > 0 && (
-                      <span className="ml-1.5 text-xs font-normal text-muted" aria-label={`(${view.entries.length} entries)`}>
+                      <span
+                        className="ml-1.5 text-xs font-normal text-muted"
+                        aria-label={`(${view.entries.length} entries)`}
+                      >
                         {view.entries.length}
                       </span>
                     )}
@@ -181,9 +352,7 @@ function Home() {
             <Welcome onCreate={openNewGroup} />
           )}
 
-          <p className="px-6 pt-10 text-center text-xs text-muted/80">
-            Synced to your account and shared with your group. Free, no paywall.
-          </p>
+          {signature}
         </main>
 
         {/* Floating "Add expense", the most common action, within thumb reach */}
@@ -200,62 +369,8 @@ function Home() {
             </div>
           </div>
         )}
-
-        {/* ---- Sheets ---- */}
-        <GroupFormSheet mode="create" open={sheet === 'newGroup'} onClose={close} initialName={newGroupName} />
-        <ProfileSheet open={sheet === 'profile'} onClose={close} />
-        <JoinSheet />
-
-        {view && (
-          <>
-            <ExpenseForm
-              open={sheet === 'expense'}
-              onClose={close}
-              view={view}
-              onManageMembers={() => setSheet('members')}
-            />
-            <MembersSheet open={sheet === 'members'} onClose={close} view={view} />
-            {view.isHost && <GroupFormSheet mode="rename" open={sheet === 'renameGroup'} onClose={close} group={view.group} />}
-
-            <Sheet open={sheet === 'groupOptions'} onClose={close} title={view.group.name}>
-              <div className="-mx-2 flex flex-col">
-                {view.isHost && (
-                  <OptionRow icon={<Pencil className="size-5" />} label="Rename group" onClick={() => setSheet('renameGroup')} />
-                )}
-                <OptionRow icon={<Users className="size-5" />} label="Members & invites" onClick={() => setSheet('members')} />
-                {view.isHost && (
-                  <OptionRow
-                    icon={<Trash2 className="size-5" />}
-                    label={deleting ? 'Deleting…' : 'Delete group'}
-                    danger
-                    onClick={() => !deleting && setSheet('deleteGroup')}
-                  />
-                )}
-              </div>
-              {!view.isHost && (
-                <p className="mt-3 px-1 text-xs text-muted">
-                  Only the host, {view.fullNameOf(view.group.hostMemberId)}, can rename or delete this group.
-                </p>
-              )}
-            </Sheet>
-
-            <ConfirmDialog
-              open={sheet === 'deleteGroup'}
-              title={`Delete "${view.group.name}"?`}
-              message={
-                <>
-                  This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
-                  <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
-                  undone. Tip: download a backup from your account first.
-                </>
-              }
-              confirmLabel="Delete group"
-              onConfirm={removeGroup}
-              onCancel={() => setSheet('groupOptions')}
-            />
-          </>
-        )}
       </div>
+      {sheets}
     </AvatarContext.Provider>
   );
 }

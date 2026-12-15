@@ -12,14 +12,18 @@ interface Props {
   onOptions: () => void;
 }
 
-/** Top card for the active group: my overall position + quick actions. */
+/**
+ * Top card for the active group: my overall position + quick actions.
+ * A container query lays the amount and the actions side by side once the
+ * card is wide enough (desktop centre column); phones keep them stacked.
+ */
 export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props) {
   const { group, activeMembers, entries, balances } = view;
   const mine = balances[view.meId] ?? 0;
   const spent = totalSpent(entries);
 
   return (
-    <section className={cx(card, 'relative mx-4 overflow-hidden p-5')}>
+    <section className={cx(card, '@container relative mx-4 overflow-hidden p-5')}>
       <div className="relative flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-display text-xl font-medium">{group.name}</h2>
@@ -34,38 +38,40 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions }: Props
         </button>
       </div>
 
-      <div className="relative mt-5">
-        <p className="font-display text-base text-muted">
-          {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entries.length ? 'You’re all square' : 'Nothing yet'}
-        </p>
-        <p
-          className={cx(
-            'mt-1 text-display font-semibold tabular-nums',
-            mine > 0 ? 'text-pos' : mine < 0 ? 'text-neg' : 'text-ink',
-          )}
-        >
-          {formatINR(Math.abs(mine))}
-        </p>
-      </div>
+      <div className="@lg:flex @lg:items-end @lg:justify-between @lg:gap-6">
+        <div className="relative mt-5">
+          <p className="font-display text-base text-muted">
+            {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entries.length ? 'You’re all square' : 'Nothing yet'}
+          </p>
+          <p
+            className={cx(
+              'mt-1 text-display font-semibold tabular-nums',
+              mine > 0 ? 'text-pos' : mine < 0 ? 'text-neg' : 'text-ink',
+            )}
+          >
+            {formatINR(Math.abs(mine))}
+          </p>
+        </div>
 
-      <div className="relative mt-5 grid grid-cols-2 gap-2">
-        <button type="button" onClick={onMembers} className={btn.small} aria-label="Members and invites">
-          {activeMembers.length > 1 ? (
-            <span className="flex -space-x-1.5" aria-hidden>
-              {activeMembers.slice(0, 3).map((m) => (
-                <span key={m.id} className="rounded-full ring-2 ring-surface-2">
-                  <Avatar id={m.id} name={view.fullNameOf(m.id)} size="xs" />
-                </span>
-              ))}
-            </span>
-          ) : (
-            <UserPlus className="size-4" />
-          )}
-          <span>{activeMembers.length > 1 ? 'Members' : 'Invite'}</span>
-        </button>
-        <button type="button" onClick={onCopySummary} className={btn.small} disabled={entries.length === 0}>
-          <Copy className="size-4" /> <span>Copy summary</span>
-        </button>
+        <div className="relative mt-5 grid grid-cols-2 gap-2 @lg:flex @lg:shrink-0">
+          <button type="button" onClick={onMembers} className={btn.small} aria-label="Members and invites">
+            {activeMembers.length > 1 ? (
+              <span className="flex -space-x-1.5" aria-hidden>
+                {activeMembers.slice(0, 3).map((m) => (
+                  <span key={m.id} className="rounded-full ring-2 ring-surface-2">
+                    <Avatar id={m.id} name={view.fullNameOf(m.id)} size="xs" />
+                  </span>
+                ))}
+              </span>
+            ) : (
+              <UserPlus className="size-4" />
+            )}
+            <span>{activeMembers.length > 1 ? 'Members' : 'Invite'}</span>
+          </button>
+          <button type="button" onClick={onCopySummary} className={btn.small} disabled={entries.length === 0}>
+            <Copy className="size-4" /> <span>Copy summary</span>
+          </button>
+        </div>
       </div>
     </section>
   );

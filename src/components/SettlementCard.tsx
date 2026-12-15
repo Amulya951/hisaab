@@ -34,40 +34,43 @@ export function SettlementCard({
       : null;
 
   return (
-    <li className="flex items-center gap-3 rounded-md bg-surface-2/70 p-3">
-      <div className="flex items-center gap-1" aria-hidden>
+    // One row: avatars · who pays whom over the amount · buttons. In a narrow list (the desktop side
+    // panel, under 20rem; @container is on the list) the names take the whole first line and the
+    // amount and buttons share the second, so names aren't cut short.
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 rounded-md bg-surface-2/70 p-3 @max-xs:gap-y-1">
+      <div className="col-start-1 row-span-2 row-start-1 flex items-center gap-1" aria-hidden>
         <Avatar id={from} name={fromName} size="sm" />
         <ArrowRight className="size-3.5 text-muted" />
         <Avatar id={to} name={toName} size="sm" />
       </div>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm">
-          <span className="font-semibold">{subject}</span>
-          <span className="text-muted">{verb}</span>
-          <span className="font-semibold">{object}</span>
-        </p>
-        <p
-          className={cx(
-            'font-semibold tabular-nums',
-            to === me ? 'text-pos' : from === me ? 'text-neg' : 'text-ink',
-          )}
-        >
-          {formatINR(amount)}
-        </p>
-      </div>
-      {upiLink && (
-        <a href={upiLink} className={btn.small}>
-          Pay via UPI
-        </a>
-      )}
-      <button
-        type="button"
-        className={btn.smallAccent}
-        onClick={() => onSettle(transfer)}
-        aria-label={`Settle: ${subject}${verb}${object} ${formatINR(amount)}`}
+      <p className="col-start-2 row-start-1 truncate text-sm @max-xs:col-span-2">
+        <span className="font-semibold">{subject}</span>
+        <span className="text-muted">{verb}</span>
+        <span className="font-semibold">{object}</span>
+      </p>
+      <p
+        className={cx(
+          'col-start-2 row-start-2 font-semibold tabular-nums',
+          to === me ? 'text-pos' : from === me ? 'text-neg' : 'text-ink',
+        )}
       >
-        Settle
-      </button>
+        {formatINR(amount)}
+      </p>
+      <div className="col-start-3 row-span-2 row-start-1 flex items-center gap-2 @max-xs:row-span-1 @max-xs:row-start-2">
+        {upiLink && (
+          <a href={upiLink} className={btn.small}>
+            Pay via UPI
+          </a>
+        )}
+        <button
+          type="button"
+          className={btn.smallAccent}
+          onClick={() => onSettle(transfer)}
+          aria-label={`Settle: ${subject}${verb}${object} ${formatINR(amount)}`}
+        >
+          Settle
+        </button>
+      </div>
     </li>
   );
 }
