@@ -26,11 +26,15 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
   type Firestore,
 } from 'firebase/firestore';
+
+/** What the app stamps on every write; the rules require the server's clock. */
+const NOW = () => serverTimestamp();
 
 const GID = 'g1'; // created before running totals existed
 const LGID = 'g2'; // has running totals (balances, counts)
@@ -108,11 +112,12 @@ function expense(createdBy: string, extra: Record<string, unknown> = {}) {
     paidBy: 'm-host',
     splitMode: 'equal',
     shares: { 'm-host': 30000, 'm-friend': 30000, 'm-rahul': 30000 },
-    createdAt: 100,
+    createdAt: NOW(),
     createdBy,
-    updatedAt: 100,
+    updatedAt: NOW(),
     updatedBy: createdBy,
     deleted: false,
+    rev: 0,
     ...extra,
   };
 }
@@ -140,7 +145,7 @@ describe('accounts', () => {
   it('an unverified email cannot read or write anything', async () => {
     const db = as(HOST, false); // even the host, before verifying
     await assertFails(getDoc(doc(db, 'groups', GID)));
-    await assertFails(setDoc(doc(db, 'users', HOST), { name: 'Host', photo: null, updatedAt: 1 }));
+    await assertFails(setDoc(doc(db, 'users', HOST), { name: 'Host', photo: null, updatedAt: NOW() }));
   });
 
   it('signed-out visitors get nothing', async () => {
@@ -154,23 +159,23 @@ describe('profiles', () => {
   const photo = 'data:image/jpeg;base64,' + 'A'.repeat(4000);
 
   it('you can write your own profile, with a small photo', async () => {
-    await assertSucceeds(setDoc(doc(as(STRANGER), 'users', STRANGER), { name: 'S', photo, updatedAt: 1 }));
+    await assertSucceeds(setDoc(doc(as(STRANGER), 'users', STRANGER), { name: 'S', photo, updatedAt: NOW() }));
   });
 
   it("you cannot write someone else's profile", async () => {
-    await assertFails(setDoc(doc(as(STRANGER), 'users', HOST), { name: 'Hacked', photo: null, updatedAt: 1 }));
+    await assertFails(setDoc(doc(as(STRANGER), 'users', HOST), { name: 'Hacked', photo: null, updatedAt: NOW() }));
   });
 
   it('photos must be inline images under the size limit', async () => {
     const db = as(STRANGER);
-    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: 'https://evil.example/x.png', updatedAt: 1 }));
-    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: 'data:image/jpeg;base64,' + 'A'.repeat(200001), updatedAt: 1 }));
-    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: null, updatedAt: 1, isAdmin: true }));
+    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: 'https://evil.example/x.png', updatedAt: NOW() }));
+    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: 'data:image/jpeg;base64,' + 'A'.repeat(200001), updatedAt: NOW() }));
+    await assertFails(setDoc(doc(db, 'users', STRANGER), { name: 'S', photo: null, updatedAt: NOW(), isAdmin: true }));
   });
 
   it('profiles can be read one at a time but never listed', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
-      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'users', HOST), { name: 'Host', photo: null, updatedAt: 1 });
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'users', HOST), { name: 'Host', photo: null, updatedAt: NOW() });
     });
     await assertSucceeds(getDoc(doc(as(FRIEND), 'users', HOST)));
     await assertFails(getDocs(collection(as(FRIEND), 'users')));
@@ -191,7 +196,7 @@ describe('groups', () => {
   it('you can create a group only with yourself as host and sole account', async () => {
     const db = as(STRANGER);
     const mine = { ...groupDoc(), hostUid: STRANGER, hostMemberId: 'm1', memberUids: [STRANGER],
-      members: { m1: { name: 'S', uid: STRANGER, removed: false, order: 0 } } };
+      members: { m1: { name: 'S', uid: STRANGER, removed: false, order: 0 } }, createdAt: NOW(), updatedAt: NOW() };
     await assertSucceeds(setDoc(doc(db, 'groups', 'new1'), mine));
     await assertFails(setDoc(doc(db, 'groups', 'new2'), { ...mine, memberUids: [STRANGER, HOST] }));
     await assertFails(setDoc(doc(db, 'groups', 'new3'), { ...mine, hostUid: HOST }));
@@ -201,30 +206,32 @@ describe('groups', () => {
     const db = as(STRANGER);
     const batch = writeBatch(db);
     batch.set(doc(db, 'groups', 'new1'), { ...groupDoc(), hostUid: STRANGER, hostMemberId: 'm1', memberUids: [STRANGER],
-      members: { m1: { name: 'S', uid: STRANGER, removed: false, order: 0 } }, inviteToken: 'new-group-token-000000001' });
+      members: { m1: { name: 'S', uid: STRANGER, removed: false, order: 0 } }, inviteToken: 'new-group-token-000000001',
+      createdAt: NOW(), updatedAt: NOW(), balances: {}, entryCount: 0, expenseCount: 0, totalSpent: 0 });
     batch.set(doc(db, 'invites', 'new-group-token-000000001'), {
-      groupId: 'new1', groupName: 'Goa trip', memberId: null, memberName: null, createdBy: STRANGER, createdAt: 1 });
+      groupId: 'new1', groupName: 'Goa trip', memberId: null, memberName: null, createdBy: STRANGER, createdAt: NOW(),
+      expiresAt: Timestamp.fromMillis(Date.now() + 30 * 86400_000) });
     await assertSucceeds(batch.commit());
   });
 
   it('only the host can rename the group or add people', async () => {
-    await assertSucceeds(updateDoc(doc(as(HOST), 'groups', GID), { name: 'Goa 2026' }));
-    await assertFails(updateDoc(doc(as(FRIEND), 'groups', GID), { name: 'Hijacked' }));
+    await assertSucceeds(updateDoc(doc(as(HOST), 'groups', GID), { name: 'Goa 2026', updatedAt: NOW() }));
+    await assertFails(updateDoc(doc(as(FRIEND), 'groups', GID), { name: 'Hijacked', updatedAt: NOW() }));
     await assertFails(updateDoc(doc(as(FRIEND), 'groups', GID), {
-      'members.m-x': { name: 'X', uid: null, removed: false, order: 9 } }));
+      'members.m-x': { name: 'X', uid: null, removed: false, order: 9 }, updatedAt: NOW() }));
   });
 
   it('the host can remove access but can never grant it', async () => {
-    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: [HOST, FRIEND, STRANGER] }));
-    await assertSucceeds(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: arrayRemove(FRIEND) }));
+    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: [HOST, FRIEND, STRANGER], updatedAt: NOW() }));
+    await assertSucceeds(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: arrayRemove(FRIEND), updatedAt: NOW() }));
     // …and the removed person loses access immediately
     await assertFails(getDoc(doc(as(FRIEND), 'groups', GID)));
     await assertFails(getDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'e-host')));
   });
 
   it('the host cannot hand the group to someone else or drop themselves', async () => {
-    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { hostUid: FRIEND }));
-    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: [FRIEND] }));
+    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { hostUid: FRIEND, updatedAt: NOW() }));
+    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { memberUids: [FRIEND], updatedAt: NOW() }));
   });
 
   it('only the host can delete the group', async () => {
@@ -239,7 +246,7 @@ describe('invite links', () => {
     memberUids: [HOST, FRIEND, uid],
     'members.m-rahul.uid': uid,
     lastJoinToken: token,
-    updatedAt: 2,
+    updatedAt: NOW(),
   });
 
   it('anyone signed in can open a link (read by token), but invites cannot be listed', async () => {
@@ -248,7 +255,7 @@ describe('invite links', () => {
   });
 
   it('only the host can create invite links', async () => {
-    const inv = { groupId: GID, groupName: 'Goa trip', memberId: 'm-priya', memberName: 'Priya', createdAt: 1 };
+    const inv = { groupId: GID, groupName: 'Goa trip', memberId: 'm-priya', memberName: 'Priya', createdAt: NOW() };
     await assertSucceeds(setDoc(doc(as(HOST), 'invites', 'personal-token-for-priya-01'), { ...inv, createdBy: HOST }));
     await assertFails(setDoc(doc(as(FRIEND), 'invites', 'personal-token-for-priya-02'), { ...inv, createdBy: FRIEND }));
   });
@@ -263,12 +270,12 @@ describe('invite links', () => {
   it('a spot can be claimed only once: nobody can take over an account-owned spot', async () => {
     await assertSucceeds(updateDoc(doc(as(STRANGER), 'groups', GID), claimRahul(STRANGER)));
     await assertFails(updateDoc(doc(as(STRANGER2), 'groups', GID), {
-      memberUids: [HOST, FRIEND, STRANGER, STRANGER2], 'members.m-rahul.uid': STRANGER2, lastJoinToken: PERSONAL, updatedAt: 3 }));
+      memberUids: [HOST, FRIEND, STRANGER, STRANGER2], 'members.m-rahul.uid': STRANGER2, lastJoinToken: PERSONAL, updatedAt: NOW() }));
   });
 
   it("Rahul's link cannot be used to claim Priya", async () => {
     await assertFails(updateDoc(doc(as(STRANGER), 'groups', GID), {
-      memberUids: [HOST, FRIEND, STRANGER], 'members.m-priya.uid': STRANGER, lastJoinToken: PERSONAL, updatedAt: 2 }));
+      memberUids: [HOST, FRIEND, STRANGER], 'members.m-priya.uid': STRANGER, lastJoinToken: PERSONAL, updatedAt: NOW() }));
   });
 
   it('you cannot claim a spot without a valid invite for this group', async () => {
@@ -280,16 +287,16 @@ describe('invite links', () => {
   it('the group link adds you as a new person, and only as yourself', async () => {
     const db = as(STRANGER);
     await assertFails(updateDoc(doc(db, 'groups', GID), { // can't claim existing spots with it
-      memberUids: [HOST, FRIEND, STRANGER], 'members.m-rahul.uid': STRANGER, lastJoinToken: GROUPLINK, updatedAt: 2 }));
+      memberUids: [HOST, FRIEND, STRANGER], 'members.m-rahul.uid': STRANGER, lastJoinToken: GROUPLINK, updatedAt: NOW() }));
     await assertFails(updateDoc(doc(db, 'groups', GID), { // can't add a spot for someone else
       memberUids: [HOST, FRIEND, STRANGER], 'members.m-new': { name: 'N', uid: STRANGER2, removed: false, order: 9 },
-      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-new', updatedAt: 2 }));
+      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-new', updatedAt: NOW() }));
     await assertFails(updateDoc(doc(db, 'groups', GID), { // naming a different spot than the one added
       memberUids: [HOST, FRIEND, STRANGER], 'members.m-new': { name: 'N', uid: STRANGER, removed: false, order: 9 },
-      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-rahul', updatedAt: 2 }));
+      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-rahul', updatedAt: NOW() }));
     await assertSucceeds(updateDoc(doc(db, 'groups', GID), {
       memberUids: [HOST, FRIEND, STRANGER], 'members.m-new': { name: 'N', uid: STRANGER, removed: false, order: 9 },
-      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-new', updatedAt: 2 }));
+      lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-new', updatedAt: NOW() }));
   });
 
   it('joining cannot sneak in other changes (e.g. renaming the group)', async () => {
@@ -302,7 +309,7 @@ describe('invite links', () => {
 
   it('existing members cannot "join" again to grab another spot', async () => {
     await assertFails(updateDoc(doc(as(FRIEND), 'groups', GID), {
-      memberUids: [HOST, FRIEND, FRIEND], 'members.m-rahul.uid': FRIEND, lastJoinToken: PERSONAL, updatedAt: 2 }));
+      memberUids: [HOST, FRIEND, FRIEND], 'members.m-rahul.uid': FRIEND, lastJoinToken: PERSONAL, updatedAt: NOW() }));
   });
 });
 
@@ -335,25 +342,25 @@ describe('expenses', () => {
   it('you can edit and remove your own expense', async () => {
     const db = as(FRIEND);
     const ref = doc(db, 'groups', GID, 'entries', 'e-friend');
-    await assertSucceeds(updateDoc(ref, { description: 'Dinner (fixed)', updatedAt: 200, updatedBy: FRIEND }));
-    await assertSucceeds(updateDoc(ref, { deleted: true, deletedBy: FRIEND, deletedAt: 300, updatedAt: 300, updatedBy: FRIEND }));
+    await assertSucceeds(updateDoc(ref, { description: 'Dinner (fixed)', updatedAt: NOW(), updatedBy: FRIEND, rev: 1 }));
+    await assertSucceeds(updateDoc(ref, { deleted: true, deletedBy: FRIEND, deletedAt: NOW(), updatedAt: NOW(), updatedBy: FRIEND, rev: 2 }));
   });
 
   it("members cannot edit or remove someone else's expense", async () => {
     const ref = doc(as(FRIEND), 'groups', GID, 'entries', 'e-host');
-    await assertFails(updateDoc(ref, { amount: 1, updatedAt: 200, updatedBy: FRIEND }));
-    await assertFails(updateDoc(ref, { deleted: true, deletedBy: FRIEND, deletedAt: 300, updatedAt: 300, updatedBy: FRIEND }));
+    await assertFails(updateDoc(ref, { amount: 1, updatedAt: NOW(), updatedBy: FRIEND }));
+    await assertFails(updateDoc(ref, { deleted: true, deletedBy: FRIEND, deletedAt: NOW(), updatedAt: NOW(), updatedBy: FRIEND }));
   });
 
   it("the host can remove anyone's expense", async () => {
     const ref = doc(as(HOST), 'groups', GID, 'entries', 'e-friend');
-    await assertSucceeds(updateDoc(ref, { deleted: true, deletedBy: HOST, deletedAt: 300, updatedAt: 300, updatedBy: HOST }));
+    await assertSucceeds(updateDoc(ref, { deleted: true, deletedBy: HOST, deletedAt: NOW(), updatedAt: NOW(), updatedBy: HOST }));
   });
 
   it('nobody can rewrite who added an entry or when', async () => {
     const ref = doc(as(FRIEND), 'groups', GID, 'entries', 'e-friend');
-    await assertFails(updateDoc(ref, { createdBy: HOST, updatedAt: 200, updatedBy: FRIEND }));
-    await assertFails(updateDoc(ref, { createdAt: 5, updatedAt: 200, updatedBy: FRIEND }));
+    await assertFails(updateDoc(ref, { createdBy: HOST, updatedAt: NOW(), updatedBy: FRIEND }));
+    await assertFails(updateDoc(ref, { createdAt: 5, updatedAt: NOW(), updatedBy: FRIEND }));
   });
 
   it('permanent deletion is host-only', async () => {
@@ -363,7 +370,7 @@ describe('expenses', () => {
 
   it('payments (settlements) follow the same rules', async () => {
     const pay = { kind: 'settlement', groupId: GID, from: 'm-friend', to: 'm-host', amount: 30000,
-      createdAt: 1, createdBy: FRIEND, updatedAt: 1, updatedBy: FRIEND, deleted: false };
+      createdAt: NOW(), createdBy: FRIEND, updatedAt: NOW(), updatedBy: FRIEND, deleted: false, rev: 0 };
     await assertSucceeds(setDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'p1'), pay));
     await assertFails(setDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'p2'), { ...pay, to: 'm-friend' }));
   });
@@ -407,8 +414,8 @@ describe('running totals (balances on the group)', () => {
 
   it("removing a person with nothing owed also removes their (zero) balance", async () => {
     const db = as(HOST);
-    await assertFails(updateDoc(totals(db), { 'members.m-priya': deleteField() }));
-    await assertSucceeds(updateDoc(totals(db), { 'members.m-priya': deleteField(), 'balances.m-priya': deleteField() }));
+    await assertFails(updateDoc(totals(db), { 'members.m-priya': deleteField(), updatedAt: NOW() }));
+    await assertSucceeds(updateDoc(totals(db), { 'members.m-priya': deleteField(), 'balances.m-priya': deleteField(), updatedAt: NOW() }));
   });
 
   it('an older group can be given its running totals once (the one-time upgrade)', async () => {
@@ -420,3 +427,223 @@ describe('running totals (balances on the group)', () => {
   });
 });
 
+
+// ─── Phase 2: hardening ──────────────────────────────────────────────────────
+
+/** Saves an expense in the ledger group the way the app does: entry + exact totals, one batch. */
+function saveWithTotals(db: Firestore, id: string, entry: Record<string, unknown>, totals: Record<string, unknown>) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'groups', LGID, 'entries', id), entry);
+  batch.update(doc(db, 'groups', LGID), { ...totals, lastEntryId: id, updatedAt: NOW() });
+  return batch.commit();
+}
+
+describe('expense shares must add up exactly', () => {
+  const add = (shares: Record<string, unknown>, amount = 90000) =>
+    setDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'bad'), expense(FRIEND, { amount, shares }));
+
+  it('rejects shares that do not add up to the amount', async () => {
+    await assertFails(add({ 'm-host': 30000, 'm-friend': 30000, 'm-rahul': 29999 }));
+    await assertFails(add({ 'm-host': 30000, 'm-friend': 30000, 'm-rahul': 30001 }));
+    await assertSucceeds(add({ 'm-host': 30000, 'm-friend': 30000, 'm-rahul': 30000 }));
+  });
+
+  it('every share is a whole, positive number of paise', async () => {
+    await assertFails(add({ 'm-host': 90000, 'm-friend': 0 }));
+    await assertFails(add({ 'm-host': 90001, 'm-friend': -1 }));
+    await assertFails(add({ 'm-host': 45000.5, 'm-friend': 44999.5 }));
+    await assertFails(add({ 'm-host': '90000' }));
+  });
+
+  it('an edit that changes the money is checked again', async () => {
+    const ref = doc(as(FRIEND), 'groups', GID, 'entries', 'e-friend');
+    await assertFails(updateDoc(ref, { amount: 100000, updatedAt: NOW(), updatedBy: FRIEND, rev: 1 }));
+    await assertSucceeds(updateDoc(ref, {
+      amount: 100000, shares: { 'm-host': 50000, 'm-friend': 50000 }, updatedAt: NOW(), updatedBy: FRIEND, rev: 1 }));
+  });
+
+  it('an older entry with a zero share can still be renamed and removed', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'groups', GID, 'entries', 'old'),
+        expense(FRIEND, { amount: 2, shares: { 'm-host': 1, 'm-friend': 1, 'm-rahul': 0 }, createdAt: 50, updatedAt: 50 }));
+    });
+    const ref = doc(as(FRIEND), 'groups', GID, 'entries', 'old');
+    await assertSucceeds(updateDoc(ref, { description: 'Gum', updatedAt: NOW(), updatedBy: FRIEND }));
+    await assertSucceeds(updateDoc(ref, { deleted: true, deletedBy: FRIEND, deletedAt: NOW(), updatedAt: NOW(), updatedBy: FRIEND }));
+  });
+
+  it('a 50-way split in a 50-person group fits the rules engine (bounded helpers)', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `m${i}`);
+    const members = Object.fromEntries(ids.map((id, i) => [id, { name: id, uid: i === 0 ? HOST : null, removed: false, order: i }]));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'groups', 'g50'), {
+        ...groupDoc(), hostMemberId: 'm0', memberUids: [HOST], members, inviteToken: 'fifty-person-group-token-1',
+        balances: Object.fromEntries(ids.map((id) => [id, 0])), entryCount: 0, expenseCount: 0, totalSpent: 0,
+      });
+    });
+    const db = as(HOST);
+    const shares = Object.fromEntries(ids.map((id) => [id, 1000]));
+    const save = (id: string, s: Record<string, number>) => {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'groups', 'g50', 'entries', id), expense(HOST, { groupId: 'g50', paidBy: 'm0', amount: 50000, shares: s }));
+      batch.update(doc(db, 'groups', 'g50'), {
+        ...Object.fromEntries(ids.map((id) => [`balances.${id}`, increment(id === 'm0' ? 49000 : -1000)])),
+        entryCount: increment(1), expenseCount: increment(1), totalSpent: increment(50000), lastEntryId: id, updatedAt: NOW(),
+      });
+      return batch.commit();
+    };
+    await assertFails(save('x1', { ...shares, m49: 999 }));
+    await assertSucceeds(save('x2', shares));
+
+    // ...and so does editing it: every share doubles, so do the balance changes.
+    const edit = writeBatch(db);
+    edit.update(doc(db, 'groups', 'g50', 'entries', 'x2'), {
+      amount: 100000, shares: Object.fromEntries(ids.map((id) => [id, 2000])), updatedAt: NOW(), updatedBy: HOST, rev: 1 });
+    edit.update(doc(db, 'groups', 'g50'), {
+      ...Object.fromEntries(ids.map((id) => [`balances.${id}`, increment(id === 'm0' ? 49000 : -1000)])),
+      totalSpent: increment(50000), lastEntryId: 'x2', updatedAt: NOW(),
+    });
+    await assertSucceeds(edit.commit());
+  });
+});
+
+describe('running totals are balanced and tied to entries', () => {
+  it('rejects a batch whose balance changes do not add up to zero', async () => {
+    await assertFails(saveWithTotals(as(FRIEND), 'n1', expense(FRIEND, { groupId: LGID }), {
+      'balances.m-host': increment(60000), 'balances.m-friend': increment(-30000), 'balances.m-rahul': increment(-29999),
+      entryCount: increment(1), expenseCount: increment(1), totalSpent: increment(90000),
+    }));
+  });
+
+  it('rejects fractional balances even when they add up to zero', async () => {
+    await assertFails(saveWithTotals(as(FRIEND), 'n1', expense(FRIEND, { groupId: LGID }), {
+      'balances.m-host': increment(0.5), 'balances.m-friend': increment(-0.5),
+      entryCount: increment(1), expenseCount: increment(1), totalSpent: increment(90000),
+    }));
+  });
+
+  it('a member cannot slip a change to the people in the group into a totals update', async () => {
+    const db = as(FRIEND);
+    await assertFails(saveWithTotals(db, 'n1', expense(FRIEND, { groupId: LGID }), {
+      ...dinnerTotals('n1'), 'members.m-friend.name': 'Boss' }));
+    await assertFails(saveWithTotals(db, 'n1', expense(FRIEND, { groupId: LGID }), {
+      ...dinnerTotals('n1'), memberUids: [HOST] }));
+    await assertFails(saveWithTotals(db, 'n1', expense(FRIEND, { groupId: LGID }), {
+      ...dinnerTotals('n1'), hostUid: FRIEND }));
+    await assertFails(saveWithTotals(db, 'n1', expense(FRIEND, { groupId: LGID }), {
+      ...dinnerTotals('n1'), name: 'Renamed' }));
+    await assertSucceeds(saveWithTotals(db, 'n1', expense(FRIEND, { groupId: LGID }), dinnerTotals('n1')));
+  });
+
+  it('totals cannot change without the entry that moves them', async () => {
+    const db = as(FRIEND);
+    // zero-sum, but no entry is written in this request
+    await assertFails(updateDoc(doc(db, 'groups', LGID), {
+      'balances.m-host': increment(-60000), 'balances.m-friend': increment(30000), 'balances.m-rahul': increment(30000),
+      lastEntryId: 'e-host', updatedAt: NOW() }));
+  });
+
+  it('an entry cannot be saved without its totals (what an older app version would send)', async () => {
+    await assertFails(setDoc(doc(as(FRIEND), 'groups', LGID, 'entries', 'n1'), expense(FRIEND, { groupId: LGID })));
+  });
+
+  it('the host manages people, not money', async () => {
+    await assertFails(updateDoc(doc(as(HOST), 'groups', LGID), {
+      'balances.m-host': 0, 'balances.m-friend': 0, 'balances.m-rahul': 0, updatedAt: NOW() }));
+    await assertFails(updateDoc(doc(as(HOST), 'groups', LGID), { entryCount: 0, updatedAt: NOW() }));
+  });
+
+  it('two edits built on the same version: the second is refused, so it cannot be applied twice', async () => {
+    const edit = (db: Firestore) => {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'groups', LGID, 'entries', 'e-host'), { deleted: true, deletedAt: NOW(), deletedBy: HOST,
+        updatedAt: NOW(), updatedBy: HOST, rev: 1 });
+      batch.update(doc(db, 'groups', LGID), dinnerTotals('e-host', -1));
+      return batch.commit();
+    };
+    await assertSucceeds(edit(as(HOST)));
+    await assertFails(edit(as(HOST))); // the same removal again (a double tap, or a second phone)
+    const after = (await getDoc(doc(as(HOST), 'groups', LGID))).data()!;
+    expect(after.balances).toEqual({ 'm-host': 0, 'm-friend': 0, 'm-rahul': 0, 'm-priya': 0 });
+    expect(after.entryCount).toBe(0);
+  });
+});
+
+describe('server time', () => {
+  it("new entries carry the server's time, not the phone's", async () => {
+    const t = Date.now();
+    await assertFails(saveWithTotals(as(FRIEND), 'n1', expense(FRIEND, { groupId: LGID, createdAt: t, updatedAt: t }), dinnerTotals('n1')));
+    await assertFails(saveWithTotals(as(FRIEND), 'n2',
+      expense(FRIEND, { groupId: LGID, createdAt: Timestamp.fromMillis(t - 3_600_000), updatedAt: NOW() }), dinnerTotals('n2')));
+  });
+
+  it("older groups still accept older app versions' own clock, within 5 minutes", async () => {
+    const add = (id: string, t: number) => {
+      // what an older app version sends: its own clock, and no `rev`
+      const { rev: _rev, ...older } = expense(FRIEND, { createdAt: t, updatedAt: t });
+      return setDoc(doc(as(FRIEND), 'groups', GID, 'entries', id), older);
+    };
+    await assertSucceeds(add('ok', Date.now() - 60_000));
+    await assertFails(add('skewed', Date.now() - 10 * 60_000));
+    await assertFails(add('future', Date.now() + 10 * 60_000));
+  });
+
+  it('moving v1 data: only the host may upload past dates, and only into a group without totals yet', async () => {
+    const old = (by: string, gid = GID) => expense(by, { groupId: gid, createdAt: 1_600_000_000_000, updatedAt: NOW(), rev: 0 });
+    await assertSucceeds(setDoc(doc(as(HOST), 'groups', GID, 'entries', 'v1'), old(HOST)));
+    await assertFails(setDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'v1b'), old(FRIEND)));
+    await assertFails(saveWithTotals(as(HOST), 'v1c', old(HOST, LGID), dinnerTotals('v1c')));
+  });
+
+  it('group changes are stamped now', async () => {
+    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { name: 'Goa 2026', updatedAt: 1 }));
+    await assertFails(updateDoc(doc(as(HOST), 'groups', GID), { name: 'Goa 2026' })); // stale stamp left as is
+    await assertFails(updateDoc(doc(as(FRIEND), 'groups', GID), { entryCount: 0, updatedAt: Date.now() }));
+  });
+
+  it('profiles are stamped now', async () => {
+    await assertFails(setDoc(doc(as(STRANGER), 'users', STRANGER), { name: 'S', photo: null, updatedAt: 1 }));
+  });
+});
+
+describe('invite links can expire', () => {
+  const days = (n: number) => Timestamp.fromMillis(Date.now() + n * 86400_000);
+  const expire = (token: string, at: Timestamp) =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'invites', token), { expiresAt: at });
+    });
+  const joinByGroupLink = (uid: string) => updateDoc(doc(as(uid), 'groups', GID), {
+    memberUids: [HOST, FRIEND, uid], 'members.m-new': { name: 'N', uid, removed: false, order: 9 },
+    lastJoinToken: GROUPLINK, lastJoinMemberId: 'm-new', updatedAt: NOW() });
+
+  it('an expired group link can neither be opened nor used to join', async () => {
+    await expire(GROUPLINK, days(-1));
+    await assertFails(getDoc(doc(as(STRANGER), 'invites', GROUPLINK)));
+    await assertFails(joinByGroupLink(STRANGER));
+  });
+
+  it('a link that has not expired yet works', async () => {
+    await expire(GROUPLINK, days(29));
+    await assertSucceeds(getDoc(doc(as(STRANGER), 'invites', GROUPLINK)));
+    await assertSucceeds(joinByGroupLink(STRANGER));
+  });
+
+  it('links without an expiry (personal links, older group links) keep working', async () => {
+    await assertSucceeds(getDoc(doc(as(STRANGER), 'invites', PERSONAL)));
+    await assertSucceeds(joinByGroupLink(STRANGER));
+  });
+
+  it('a missing link reads as missing', async () => {
+    const snap = await assertSucceeds(getDoc(doc(as(STRANGER), 'invites', 'no-such-token-000000000000')));
+    expect(snap.exists()).toBe(false);
+  });
+
+  it('new links may last 45 days at most (30 asked for, plus room for a fast phone clock)', async () => {
+    const inv = (expiresAt: Timestamp) => ({
+      groupId: GID, groupName: 'Goa trip', memberId: null, memberName: null, createdBy: HOST, createdAt: NOW(), expiresAt });
+    await assertSucceeds(setDoc(doc(as(HOST), 'invites', 'thirty-day-link-0000000001'), inv(days(30))));
+    await assertSucceeds(setDoc(doc(as(HOST), 'invites', 'fast-clock-link-000000001'), inv(days(44))));
+    await assertFails(setDoc(doc(as(HOST), 'invites', 'sixty-day-link-0000000001'), inv(days(60))));
+    await assertFails(setDoc(doc(as(HOST), 'invites', 'one-year-link-00000000001'), inv(days(365))));
+  });
+});

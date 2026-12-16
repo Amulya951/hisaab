@@ -3,7 +3,7 @@ import { m, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import { ChevronDown, CloudUpload, HandCoins, History, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Paise, Settlement } from '../types';
 import { formatINR } from '../lib/money';
-import { removeEntry } from '../firebase/actions';
+import { removeEntry, tryWrite } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
 import { dayLabel, timeLabel } from '../utils/date';
@@ -47,8 +47,9 @@ export function HistoryList({ view }: { view: GroupView }) {
 
   const confirmRemove = () => {
     if (!toRemove) return;
-    removeEntry(view.group, toRemove);
-    toast(toRemove.kind === 'expense' ? `Deleted "${toRemove.description}"` : 'Payment deleted');
+    const sent = tryWrite(() => removeEntry(view.group, toRemove));
+    if (sent === null) return; // too fast: the dialog stays open, to try again
+    if (sent) toast(toRemove.kind === 'expense' ? `Deleted "${toRemove.description}"` : 'Payment deleted');
     setToRemove(null);
   };
 

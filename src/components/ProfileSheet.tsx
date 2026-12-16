@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { BadgeCheck, Camera, Download, KeyRound, LogOut, Trash2 } from 'lucide-react';
 import { MIN_PASSWORD, authErrorMessage, changePassword, signOutUser } from '../firebase/auth';
-import { exportAllData, saveProfile, writeErrorMessage } from '../firebase/actions';
+import { exportAllData, saveProfile, tryWrite, writeErrorMessage } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import { createBackup } from '../lib/backup';
 import { photoToDataUrl } from '../utils/image';
@@ -37,8 +37,7 @@ function ProfileBody() {
     setPhotoBusy(true);
     try {
       const dataUrl = await photoToDataUrl(file);
-      saveProfile({ name: currentName || name, photo: dataUrl });
-      toast('Photo updated');
+      if (tryWrite(() => saveProfile({ name: currentName || name, photo: dataUrl })) !== null) toast('Photo updated');
     } catch (err) {
       toast((err as Error).message || 'Couldn’t use that photo.');
     } finally {
@@ -50,8 +49,7 @@ function ProfileBody() {
   const saveName = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return toast('Enter a name.');
-    saveProfile({ name, photo });
-    toast('Name saved');
+    if (tryWrite(() => saveProfile({ name, photo })) !== null) toast('Name saved');
   };
 
   // Every group's full history, read once now (only the open group's is kept on the device).
@@ -81,8 +79,7 @@ function ProfileBody() {
               type="button"
               className={btn.small}
               onClick={() => {
-                saveProfile({ name: currentName, photo: null });
-                toast('Photo removed');
+                if (tryWrite(() => saveProfile({ name: currentName, photo: null })) !== null) toast('Photo removed');
               }}
             >
               <Trash2 className="size-4" /> Remove

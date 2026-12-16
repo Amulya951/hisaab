@@ -6,11 +6,12 @@ import {
   onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { fb, isConfigured } from './app';
+import { appCheckReady, fb, isConfigured } from './app';
 import { docToEntry, docToGroup, docToProfile } from './convert';
 import { backfillLedger } from './actions';
 import { activeGroupOf, emptyData, newHistoryPaging, useCloud } from '../store/useCloud';
@@ -63,7 +64,7 @@ function watchProfile(uid: string, createIfMissing?: User) {
       } else if (createIfMissing && !snap.metadata.fromCache) {
         // First sign-in after verifying: create my public profile.
         const name = createIfMissing.displayName?.trim() || createIfMissing.email?.split('@')[0] || 'Me';
-        void setDoc(doc(db, 'users', uid), { name: name.slice(0, 40), photo: null, updatedAt: Date.now() }).catch((e) =>
+        void setDoc(doc(db, 'users', uid), { name: name.slice(0, 40), photo: null, updatedAt: serverTimestamp() }).catch((e) =>
           console.error('Could not create profile', e),
         );
       }
@@ -257,7 +258,10 @@ export function startSync() {
   window.addEventListener('offline', setOnline);
 
   if (!isConfigured) return;
+  void appCheckReady.then(listenToAuth);
+}
 
+function listenToAuth() {
   // onIdTokenChanged (not onAuthStateChanged) so we also notice when the
   // email becomes verified and the token is refreshed.
   let seq = 0;

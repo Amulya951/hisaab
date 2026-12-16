@@ -75,11 +75,9 @@ export function groupToDoc(g: Group): DocumentData {
   };
 }
 
-/** Bookkeeping fields the app doesn't use (e.g. the edit counter `rev`) are dropped. */
 export function docToEntry(id: string, d: DocumentData): Entry {
-  const { rev: _rev, ...rest } = d;
   return {
-    ...(rest as Omit<Entry, 'id'>),
+    ...(d as Omit<Entry, 'id'>),
     id,
     createdAt: toMillis(d.createdAt),
     ...(d.updatedAt !== undefined ? { updatedAt: toMillis(d.updatedAt) } : {}),

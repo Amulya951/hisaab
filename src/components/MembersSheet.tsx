@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, Link2, Pencil, RotateCcw, Share2, UserPlus, X } from 'lucide-react';
 import type { Member } from '../types';
 import { formatINR } from '../lib/money';
@@ -7,10 +7,13 @@ import {
   addMember,
   createPersonalInvite,
   groupInviteUrl,
+  groupLinkStatus,
   removeMember,
   renameMember,
   resetGroupInvite,
+  tryWrite,
   writeErrorMessage,
+  type LinkStatus,
 } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
@@ -47,7 +50,8 @@ function MembersEditor({ view }: { view: GroupView }) {
 
   const add = (e: FormEvent) => {
     e.preventDefault();
-    const res = addMember(group, name);
+    const res = tryWrite(() => addMember(group, name));
+    if (!res) return; // not sent (too fast): keep the name typed
     if (res.ok) {
       setName('');
       setError('');
@@ -59,11 +63,14 @@ function MembersEditor({ view }: { view: GroupView }) {
 
   const confirmRemove = () => {
     if (!toRemove) return;
-    const res = removeMember(group, toRemove.id, {
-      balances,
-      entries: allEntries ?? view.entries,
-      complete: view.historyComplete,
-    });
+    const res = tryWrite(() =>
+      removeMember(group, toRemove.id, {
+        balances,
+        entries: allEntries ?? view.entries,
+        complete: view.historyComplete,
+      }),
+    );
+    if (!res) return; // not sent (too fast): the dialog stays open
     toast(res.ok ? `Removed ${view.fullNameOf(toRemove.id)}` : res.reason);
     setToRemove(null);
   };
@@ -145,12 +152,33 @@ function MembersEditor({ view }: { view: GroupView }) {
   );
 }
 
-/** The group's shareable link. Anyone in the group can share it; only the host can reset it. */
+const shortDate = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+/**
+ * The group's shareable link. Anyone in the group can share it; only the host
+ * can reset it. Links work for 30 days; an expired one is replaced by the host.
+ */
 function GroupLinkCard({ view }: { view: GroupView }) {
   const { group, isHost } = view;
   const [confirmReset, setConfirmReset] = useState(false);
   const [resetting, setResetting] = useState(false);
+  // Checked each time the card opens (one read). Unknown (null) while loading or offline.
+  const [status, setStatus] = useState<{ token: string; link: LinkStatus } | null>(null);
   const url = groupInviteUrl(group);
+
+  const token = group.inviteToken;
+  useEffect(() => {
+    let alive = true;
+    groupLinkStatus(token)
+      .then((link) => alive && setStatus({ token, link }))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [token]);
+
+  const link = status?.token === token ? status.link : null;
+  const dead = link !== null && link.kind !== 'active';
 
   const reset = async () => {
     setConfirmReset(false);
@@ -170,29 +198,48 @@ function GroupLinkCard({ view }: { view: GroupView }) {
       <p className="flex items-center gap-2 font-semibold">
         <Link2 className="size-4 text-pos" /> Invite with a link
       </p>
-      <p className="mt-1 text-sm text-muted">Anyone with this link can join "{group.name}" after creating an account.</p>
+      {dead ? (
+        <p className="mt-1 text-sm text-muted" role="status">
+          This link has expired, so nobody new can join with it.{' '}
+          {isHost ? 'Make a new one to invite people.' : 'Ask the host for a new one.'}
+        </p>
+      ) : (
+        <p className="mt-1 text-sm text-muted">
+          Anyone with this link can join "{group.name}" after creating an account.
+          {link?.kind === 'active' && link.expiresAt !== null && ` It works until ${shortDate(link.expiresAt)}.`}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={btn.smallAccent}
-          onClick={() => shareInvite(inviteMessage({ groupName: group.name, url }))}
-          disabled={resetting}
-        >
-          <Share2 className="size-4" /> Share
-        </button>
-        <button
-          type="button"
-          className={btn.small}
-          disabled={resetting}
-          onClick={async () => toast((await copyText(url)) ? 'Link copied' : "Couldn't copy on this browser")}
-        >
-          <Copy className="size-4" /> Copy link
-        </button>
-        {isHost && (
-          <button type="button" className={btn.small} onClick={() => setConfirmReset(true)} disabled={resetting}>
-            <RotateCcw className="size-4" /> {resetting ? 'Resetting…' : 'Reset'}
-          </button>
+        {!dead && (
+          <>
+            <button
+              type="button"
+              className={btn.smallAccent}
+              onClick={() => shareInvite(inviteMessage({ groupName: group.name, url }))}
+              disabled={resetting}
+            >
+              <Share2 className="size-4" /> Share
+            </button>
+            <button
+              type="button"
+              className={btn.small}
+              disabled={resetting}
+              onClick={async () => toast((await copyText(url)) ? 'Link copied' : "Couldn't copy on this browser")}
+            >
+              <Copy className="size-4" /> Copy link
+            </button>
+          </>
         )}
+        {isHost &&
+          (dead ? (
+            <button type="button" className={btn.smallAccent} onClick={reset} disabled={resetting}>
+              <RotateCcw className="size-4" /> {resetting ? 'Making a new link…' : 'Make a new link'}
+            </button>
+          ) : (
+            <button type="button" className={btn.small} onClick={() => setConfirmReset(true)} disabled={resetting}>
+              <RotateCcw className="size-4" /> {resetting ? 'Resetting…' : 'Reset'}
+            </button>
+          ))}
       </div>
 
       <ConfirmDialog
@@ -231,7 +278,8 @@ function MemberRow({
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    const res = renameMember(group, member.id, draft);
+    const res = tryWrite(() => renameMember(group, member.id, draft));
+    if (!res) return;
     if (res.ok) setEditing(false);
     else toast(res.reason);
   };

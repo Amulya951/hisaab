@@ -69,6 +69,13 @@ interface EntryMeta {
   deleted?: boolean;
   deletedAt?: number | null;
   deletedBy?: string | null;
+  /**
+   * Edit counter: 0 when saved, +1 with every edit or removal. The rules
+   * accept a change only if it builds on the latest version, so two phones
+   * changing the same entry at once can't both apply. Absent on entries saved
+   * before it existed (counts as 0).
+   */
+  rev?: number;
 }
 
 export interface Expense extends EntryMeta {

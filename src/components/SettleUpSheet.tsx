@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { Transfer } from '../types';
 import { formatINR, paiseToInput, parseRupees } from '../lib/money';
-import { addSettlement } from '../firebase/actions';
+import { addSettlement, tryWrite, writeKeys } from '../firebase/actions';
+import { useDraftId, useWritePending } from '../firebase/guard';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
 import { toast } from './ui/Toast';
@@ -21,23 +22,36 @@ interface Props {
  * partial payments and payments that don't follow the suggestions.
  */
 export function SettleUpSheet({ open, onClose, view, draft }: Props) {
+  // One draft per opening: recording it twice (a double tap) records one payment.
+  const draftId = useDraftId(open);
+  const pending = useWritePending(writeKeys.newEntry(draftId));
   return (
     <Sheet
       open={open}
       onClose={onClose}
       title="Record a payment"
       footer={
-        <button type="submit" form="settle-form" className={`${btn.primary} w-full`}>
+        <button type="submit" form="settle-form" className={`${btn.primary} w-full`} disabled={pending}>
           Record payment
         </button>
       }
     >
-      <SettleForm view={view} draft={draft} onDone={onClose} />
+      <SettleForm view={view} draft={draft} draftId={draftId} onDone={onClose} />
     </Sheet>
   );
 }
 
-function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer | null; onDone: () => void }) {
+function SettleForm({
+  view,
+  draft,
+  draftId,
+  onDone,
+}: {
+  view: GroupView;
+  draft: Transfer | null;
+  draftId: string;
+  onDone: () => void;
+}) {
   const members = view.activeMembers;
   const me = view.meId;
 
@@ -67,8 +81,9 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
     e.preventDefault();
     if (from === to) return setError('Pick two different people.');
     if (!amount) return setError('Enter an amount greater than ₹0.');
-    addSettlement(view.group, { from, to, amount });
-    toast(`Recorded: ${view.nameOf(from)} paid ${to === me ? 'you' : view.nameOf(to)} ${formatINR(amount)}`);
+    const sent = tryWrite(() => addSettlement(view.group, { from, to, amount }, draftId));
+    if (sent === null) return; // not sent (too fast): keep the form
+    if (sent) toast(`Recorded: ${view.nameOf(from)} paid ${to === me ? 'you' : view.nameOf(to)} ${formatINR(amount)}`);
     onDone();
   };
 

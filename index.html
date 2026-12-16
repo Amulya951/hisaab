@@ -26,17 +26,7 @@
       v2 choice, else v1's (which defaulted to dark), else light.
       #141310 is the dark --bg from src/index.css (a unit test keeps it in step).
     -->
-    <script>
-      try {
-        var p = localStorage.getItem('hisaab-prefs'), v1 = localStorage.getItem('hisaab'), t = 'light';
-        if (p) t = (JSON.parse(p).state || {}).theme || 'light';
-        else if (v1) t = (JSON.parse(v1).state || {}).theme === 'light' ? 'light' : 'dark';
-        if (t === 'dark') {
-          document.documentElement.classList.add('dark');
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#141310');
-        }
-      } catch (e) {}
-    </script>
+    <script>try{var p=localStorage.getItem('hisaab-prefs'),v1=localStorage.getItem('hisaab'),t='light';if(p)t=(JSON.parse(p).state||{}).theme||'light';else if(v1)t=(JSON.parse(v1).state||{}).theme==='light'?'light':'dark';if(t==='dark'){document.documentElement.classList.add('dark');document.querySelector('meta[name="theme-color"]').setAttribute('content', '#141310')}}catch(e){}</script>
   </head>
   <body>
     <div id="root"></div>

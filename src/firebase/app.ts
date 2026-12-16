@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
 import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
@@ -30,7 +30,7 @@ const config = usingEmulators
 /** False when a production build is missing its VITE_FIREBASE_* settings. */
 export const isConfigured = Boolean(config.apiKey && config.projectId);
 
-function init(): { auth: Auth; db: Firestore } {
+function init(): { app: FirebaseApp; auth: Auth; db: Firestore } {
   const app = initializeApp(config);
   const auth = getAuth(app);
   // Offline-first: data is cached in IndexedDB, the app opens with no network,
@@ -42,10 +42,29 @@ function init(): { auth: Auth; db: Firestore } {
     connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
     connectFirestoreEmulator(db, '127.0.0.1', 8085);
   }
-  return { auth, db };
+  return { app, auth, db };
 }
 
 const instance = isConfigured ? init() : null;
+
+/**
+ * App Check (optional): with VITE_RECAPTCHA_SITE_KEY set, every request
+ * carries proof that it comes from this web app on a real browser
+ * (reCAPTCHA v3, invisible), so once enforcement is switched on in the
+ * Firebase console, scripts calling the API directly are turned away. Without
+ * the key nothing is loaded at all. Never with the emulators.
+ * Sync starts after this has settled (firebase/sync.ts).
+ */
+// Read straight from import.meta.env so a build without the key drops this code entirely.
+const siteKey = import.meta.env.VITE_RECAPTCHA_SITE_KEY;
+export const appCheckReady: Promise<void> =
+  instance && siteKey && !usingEmulators
+    ? import('firebase/app-check')
+        .then(({ initializeAppCheck, ReCaptchaV3Provider }) => {
+          initializeAppCheck(instance.app, { provider: new ReCaptchaV3Provider(siteKey), isTokenAutoRefreshEnabled: true });
+        })
+        .catch((err) => console.warn('App Check could not start', err))
+    : Promise.resolve();
 
 /** Firebase handles. Only call after checking `isConfigured` (the app shows a setup screen otherwise). */
 export function fb(): { auth: Auth; db: Firestore } {
