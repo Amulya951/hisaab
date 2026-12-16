@@ -271,8 +271,10 @@ function listenToAuth() {
     if (!user) {
       stopData();
       useCloud.setState({ status: 'signedOut', user: null, ...emptyData });
+      usePrefs.getState().setSignedInHint(false);
       return;
     }
+    usePrefs.getState().setSignedInHint(true);
     const info = { uid: user.uid, email: user.email ?? '', displayName: user.displayName };
 
     // The database checks the *token's* email_verified claim, not the user

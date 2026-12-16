@@ -48,7 +48,11 @@ export default defineConfig({
         // Precache the whole app shell, so it opens with no network at all.
         // Data lives in localStorage, so offline is the normal state.
         globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,woff2}'],
+        // The link-preview picture is for other sites' crawlers, not the app.
+        globIgnores: ['**/node_modules/**/*', 'sw.js', 'workbox-*.js', 'og-card.png'],
         navigateFallback: '/index.html',
+        // Files for crawlers must come from the server, never the app shell.
+        navigateFallbackDenylist: [/^\/robots\.txt$/, /^\/sitemap\.xml$/, /^\/og-card\.png$/],
       },
     }),
   ],

@@ -66,12 +66,18 @@ export default function App() {
   );
 }
 
-/** Signed out → sign in; email not verified → verify; otherwise the app. */
+/**
+ * Signed out → landing page with sign-in; email not verified → verify;
+ * otherwise the app. A visitor who wasn't signed in here last time sees the
+ * landing page while the session is still being checked (the same element,
+ * so nothing typed is lost when the check confirms they're signed out).
+ */
 function Gate() {
   const status = useCloud((s) => s.status);
+  const newVisitor = usePrefs((s) => !s.signedInHint && s.pendingJoin === null);
   if (!isConfigured) return <SetupNeeded />;
+  if (status === 'signedOut' || (status === 'loading' && newVisitor)) return <AuthScreen />;
   if (status === 'loading') return <Splash />;
-  if (status === 'signedOut') return <AuthScreen />;
   if (status === 'unverified') return <VerifyEmailScreen />;
   return <Home />;
 }

@@ -19,9 +19,16 @@ interface Prefs {
    * person has signed up / verified their email and accepted or declined.
    */
   pendingJoin: string | null;
+  /**
+   * Someone was signed in on this device when it was last used. While the
+   * session is being restored, they see the app's shape; anyone else sees the
+   * landing page straight away instead of a loading screen.
+   */
+  signedInHint: boolean;
   setTheme: (t: Theme) => void;
   setActiveGroup: (id: string | null) => void;
   setPendingJoin: (token: string | null) => void;
+  setSignedInHint: (signedIn: boolean) => void;
 }
 
 /**
@@ -40,21 +47,37 @@ function initialTheme(): Theme {
   }
 }
 
+function hasSavedPrefs(): boolean {
+  try {
+    return localStorage.getItem('hisaab-prefs') !== null;
+  } catch {
+    return false;
+  }
+}
+
 export const usePrefs = create<Prefs>()(
   persist(
     (set) => ({
       theme: initialTheme(),
       activeGroupId: null,
       pendingJoin: null,
+      // Devices that used Hisaab before this hint existed may well be signed in.
+      signedInHint: hasSavedPrefs(),
       setTheme: (theme) => set({ theme }),
       setActiveGroup: (activeGroupId) => set({ activeGroupId }),
       setPendingJoin: (pendingJoin) => set({ pendingJoin }),
+      setSignedInHint: (signedInHint) => set({ signedInHint }),
     }),
     {
       name: 'hisaab-prefs', // also read by the no-flash theme script in index.html
       version: 1,
       storage: createJSONStorage(() => localStorage),
-      partialize: (s) => ({ theme: s.theme, activeGroupId: s.activeGroupId, pendingJoin: s.pendingJoin }),
+      partialize: (s) => ({
+        theme: s.theme,
+        activeGroupId: s.activeGroupId,
+        pendingJoin: s.pendingJoin,
+        signedInHint: s.signedInHint,
+      }),
     },
   ),
 );

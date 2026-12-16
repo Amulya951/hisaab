@@ -18,6 +18,12 @@ interface SheetProps {
    * Used by "Add expense" only; every other sheet slides in as before.
    */
   layoutId?: string;
+  /**
+   * For sheets of plain text with nothing to tab to (e.g. Privacy & Terms):
+   * names the scrolling body and makes it focusable, so it can be scrolled
+   * with the keyboard.
+   */
+  readingLabel?: string;
 }
 
 /**
@@ -94,7 +100,7 @@ function restoreFocus(el: HTMLElement | null, closing: HTMLElement | null) {
 }
 
 /** Bottom sheet on phones, centred dialog on wider screens. Children unmount when closed, which resets form state. */
-export function Sheet({ open, onClose, title, children, footer, layoutId }: SheetProps) {
+export function Sheet({ open, onClose, title, children, footer, layoutId, readingLabel }: SheetProps) {
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -148,7 +154,12 @@ export function Sheet({ open, onClose, title, children, footer, layoutId }: Shee
           <X className="size-5" />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto px-5 pt-2 pb-5">{children}</div>
+      <div
+        className="flex-1 overflow-y-auto px-5 pt-2 pb-5"
+        {...(readingLabel ? { tabIndex: 0, role: 'region', 'aria-label': readingLabel } : {})}
+      >
+        {children}
+      </div>
       {footer && (
         <div className="border-t border-line px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">{footer}</div>
       )}

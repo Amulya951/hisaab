@@ -14,7 +14,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:rules": "npx --yes firebase-tools@15 emulators:exec --project demo-hisaab --only firestore \"vitest run -c vitest.rules.config.ts\"",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "og-card": "node scripts/generate-og-card.mjs"
   },
   "dependencies": {
     "@fontsource-variable/fraunces": "^5.3.2",

@@ -1,0 +1,5 @@
+# Hisaab: everything public may be indexed.
+User-agent: *
+Allow: /
+
+Sitemap: https://hisaab-swart-theta.vercel.app/sitemap.xml
