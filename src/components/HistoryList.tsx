@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import { m, useMotionValue, useTransform, type PanInfo } from 'motion/react';
-import { ChevronDown, CloudUpload, HandCoins, Inbox, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, CloudUpload, HandCoins, History, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Paise, Settlement } from '../types';
 import { formatINR } from '../lib/money';
 import { removeEntry } from '../firebase/actions';
+import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
 import { dayLabel, timeLabel } from '../utils/date';
 import { useMediaQuery } from '../utils/useMediaQuery';
@@ -23,8 +24,11 @@ import { btn, card, cx } from './ui/styles';
 export function HistoryList({ view }: { view: GroupView }) {
   const [toRemove, setToRemove] = useState<Entry | null>(null);
   const [editing, setEditing] = useState<Expense | null>(null);
+  const paging = useCloud((s) => (s.history.groupId === view.group.id ? s.history : null));
+  const loadMore = useCloud((s) => s.loadMoreEntries);
+  const hasMore = paging?.hasMore ?? false;
 
-  if (view.entries.length === 0) {
+  if (view.entries.length === 0 && !hasMore) {
     return (
       <EmptyState icon={Inbox} title="Nothing here yet">
         Expenses and payments anyone in the group records will show up here, newest first.
@@ -75,6 +79,30 @@ export function HistoryList({ view }: { view: GroupView }) {
           </ul>
         </section>
       ))}
+
+      {/* Only the newest entries are loaded; balances never depend on how many. */}
+      {hasMore && (
+        <div className="flex flex-col items-center gap-2 pt-1">
+          <button
+            type="button"
+            className={btn.secondary}
+            onClick={loadMore}
+            disabled={paging?.loadingMore}
+            aria-describedby="older-note"
+          >
+            <History className="size-4" aria-hidden />
+            {paging?.loadingMore ? 'Loading older entries…' : 'Load older entries'}
+          </button>
+          <p id="older-note" className="text-xs text-muted">
+            Showing the newest {view.entries.length} of {view.entryCount}
+          </p>
+        </div>
+      )}
+      {paging?.loadingMore && (
+        <p className="sr-only" role="status">
+          Loading older entries…
+        </p>
+      )}
 
       <ExpenseForm open={editing !== null} onClose={() => setEditing(null)} view={view} editing={editing} />
 

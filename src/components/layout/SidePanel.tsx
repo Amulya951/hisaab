@@ -21,7 +21,7 @@ export function SidePanel({
   /** Expenses still arriving: placeholders instead of "No expenses yet". */
   loading?: boolean;
 }) {
-  const empty = view.entries.length === 0;
+  const empty = view.entryCount === 0;
   return (
     <aside
       aria-label="Settle up and balances"

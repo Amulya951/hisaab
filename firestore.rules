@@ -8,7 +8,8 @@ rules_version = '2';
 //   - Every read/write needs a signed-in account with a VERIFIED email, so
 //     nobody can register someone else's email address and act as them.
 //   - You only see groups you belong to.
-//   - Anyone in a group can add expenses/payments (recorded as created by them).
+//   - Anyone in a group can add expenses/payments (recorded as created by them),
+//     and update the group's running totals (balances, counts) that go with them.
 //   - Only the person who added an entry, or the group host, can edit/remove it.
 //   - Only the host manages the group (rename, delete, add/remove people).
 //   - You can join a group only through an invite link. A personal link claims
@@ -35,13 +36,30 @@ service cloud.firestore {
 
     function validGroup(d) {
       return d.keys().hasAll(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'createdAt', 'updatedAt'])
-        && d.keys().hasOnly(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'lastJoinToken', 'lastJoinMemberId', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'lastJoinToken', 'lastJoinMemberId',
+                             'balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'createdAt', 'updatedAt'])
         && isText(d.name, 60)
         && d.memberUids is list && d.memberUids.size() <= 50
         && d.members is map && d.members.size() <= 50
         && d.hostMemberId in d.members
         && d.members[d.hostMemberId].uid == d.hostUid
-        && isText(d.inviteToken, 64);
+        && isText(d.inviteToken, 64)
+        && validLedger(d);
+    }
+
+    // Running totals (src/lib/ledger.ts). Optional: groups created before
+    // they existed don't have them until the app fills them in once.
+    function isCount(v) { return v is int && v >= 0; }
+    function validLedger(d) {
+      return (!('balances' in d)
+              || (d.balances is map
+                  && d.balances.size() <= 50
+                  // only people in the group have a balance
+                  && d.balances.keys().toSet().difference(d.members.keys().toSet()).size() == 0))
+        && (!('entryCount' in d) || isCount(d.entryCount))
+        && (!('expenseCount' in d) || isCount(d.expenseCount))
+        && (!('totalSpent' in d) || isCount(d.totalSpent))
+        && (!('lastEntryId' in d) || isText(d.lastEntryId, 128));
     }
 
     function validProfile(d) {
@@ -89,7 +107,10 @@ service cloud.firestore {
         && request.resource.data.hostUid == me()
         && request.resource.data.memberUids == [me()];
 
-      allow update: if validGroup(request.resource.data) && (hostEdit() || joinGroup());
+      allow update: if validGroup(request.resource.data)
+        // once a group has running totals it keeps them
+        && (!('balances' in resource.data) || 'balances' in request.resource.data)
+        && (hostEdit() || joinGroup() || ledgerWrite());
 
       allow delete: if verified() && resource.data.hostUid == me();
 
@@ -104,6 +125,14 @@ service cloud.firestore {
           && after.createdAt == before.createdAt
           && me() in after.memberUids
           && after.memberUids.toSet().difference(before.memberUids.toSet()).size() == 0;
+      }
+
+      // Anyone in the group updates the running totals that go with an expense
+      // or payment they save, and nothing else.
+      function ledgerWrite() {
+        return verified() && me() in resource.data.memberUids
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'updatedAt']);
       }
 
       // Joining via an invite link. The update must name the invite token,

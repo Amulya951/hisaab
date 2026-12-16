@@ -39,6 +39,19 @@ export interface Group {
   inviteToken: string;
   createdAt: number;
   updatedAt: number;
+  /*
+   * Running totals (lib/ledger.ts), updated together with every entry. Groups
+   * created before they existed don't have them until the app fills them in
+   * once (a "backfill"), so every one is optional.
+   */
+  /** memberId → net paise (positive: is owed money). Always sums to 0. */
+  balances?: Record<string, Paise>;
+  /** Entries (expenses + payments) that haven't been removed. */
+  entryCount?: number;
+  /** Expenses that haven't been removed. */
+  expenseCount?: number;
+  /** Sum of the amounts of those expenses, in paise. */
+  totalSpent?: Paise;
 }
 
 export type SplitMode = 'equal' | 'exact';

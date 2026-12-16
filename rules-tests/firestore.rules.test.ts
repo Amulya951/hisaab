@@ -6,7 +6,7 @@
  * Each test acts as a specific user (verified or not, member or stranger)
  * and checks the server allows or refuses the action.
  */
-import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   assertFails,
@@ -18,10 +18,13 @@ import {
   arrayRemove,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
+  increment,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
@@ -29,7 +32,8 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 
-const GID = 'g1';
+const GID = 'g1'; // created before running totals existed
+const LGID = 'g2'; // has running totals (balances, counts)
 const HOST = 'host';
 const FRIEND = 'friend'; // already a member
 const STRANGER = 'stranger';
@@ -69,6 +73,32 @@ function groupDoc() {
   };
 }
 
+/** Same people as groupDoc, with running totals for one ₹900 dinner paid by the host. */
+function ledgerGroupDoc() {
+  return {
+    ...groupDoc(),
+    inviteToken: 'ledger-group-token-0000001',
+    balances: { 'm-host': 60000, 'm-friend': -30000, 'm-rahul': -30000, 'm-priya': 0 },
+    entryCount: 1,
+    expenseCount: 1,
+    totalSpent: 90000,
+  };
+}
+
+/** The group-side half of the batch the app sends when it saves expense(…) in the ledger group. */
+function dinnerTotals(entryId: string, sign = 1) {
+  return {
+    'balances.m-host': increment(sign * 60000),
+    'balances.m-friend': increment(sign * -30000),
+    'balances.m-rahul': increment(sign * -30000),
+    entryCount: increment(sign),
+    expenseCount: increment(sign),
+    totalSpent: increment(sign * 90000),
+    lastEntryId: entryId,
+    updatedAt: serverTimestamp(),
+  };
+}
+
 function expense(createdBy: string, extra: Record<string, unknown> = {}) {
   return {
     kind: 'expense',
@@ -100,6 +130,8 @@ beforeEach(async () => {
     await setDoc(doc(db, 'invites', GROUPLINK), {
       groupId: GID, groupName: 'Goa trip', memberId: null, memberName: null, createdBy: HOST, createdAt: 1,
     });
+    await setDoc(doc(db, 'groups', LGID), ledgerGroupDoc());
+    await setDoc(doc(db, 'groups', LGID, 'entries', 'e-host'), expense(HOST, { groupId: LGID }));
   });
 });
 
@@ -336,3 +368,55 @@ describe('expenses', () => {
     await assertFails(setDoc(doc(as(FRIEND), 'groups', GID, 'entries', 'p2'), { ...pay, to: 'm-friend' }));
   });
 });
+
+describe('running totals (balances on the group)', () => {
+  const totals = (db: Firestore) => doc(db, 'groups', LGID);
+
+  it('a member saves an expense and its balance changes together, in one batch', async () => {
+    const db = as(FRIEND);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', LGID, 'entries', 'n1'), expense(FRIEND, { groupId: LGID }));
+    batch.update(totals(db), dinnerTotals('n1'));
+    await assertSucceeds(batch.commit());
+    const after = (await getDoc(totals(db))).data()!;
+    expect(after.balances).toEqual({ 'm-host': 120000, 'm-friend': -60000, 'm-rahul': -60000, 'm-priya': 0 });
+    expect(after).toMatchObject({ entryCount: 2, expenseCount: 1 + 1, totalSpent: 180000 });
+  });
+
+  it('the running-totals path cannot change anything else about the group', async () => {
+    const db = as(FRIEND);
+    await assertFails(updateDoc(totals(db), { entryCount: 5, name: 'Mine now' }));
+    await assertFails(updateDoc(totals(db), { entryCount: 5, 'members.m-friend.removed': true }));
+    await assertFails(updateDoc(totals(db), { entryCount: 5, memberUids: [HOST, FRIEND, STRANGER] }));
+  });
+
+  it('strangers cannot touch running totals', async () => {
+    await assertFails(updateDoc(totals(as(STRANGER)), { entryCount: 2 }));
+  });
+
+  it('only people in the group can have a balance, and counts are whole numbers', async () => {
+    const db = as(FRIEND);
+    await assertFails(updateDoc(totals(db), { 'balances.m-ghost': 0 }));
+    await assertFails(updateDoc(totals(db), { entryCount: -1 }));
+    await assertFails(updateDoc(totals(db), { totalSpent: 1.5 }));
+  });
+
+  it('a group keeps its running totals once it has them', async () => {
+    await assertFails(updateDoc(totals(as(HOST)), { balances: deleteField() }));
+  });
+
+  it("removing a person with nothing owed also removes their (zero) balance", async () => {
+    const db = as(HOST);
+    await assertFails(updateDoc(totals(db), { 'members.m-priya': deleteField() }));
+    await assertSucceeds(updateDoc(totals(db), { 'members.m-priya': deleteField(), 'balances.m-priya': deleteField() }));
+  });
+
+  it('an older group can be given its running totals once (the one-time upgrade)', async () => {
+    await assertSucceeds(updateDoc(doc(as(FRIEND), 'groups', GID), {
+      // its two ₹900 dinners: one paid by the host, one by the friend, split three ways
+      balances: { 'm-host': 30000, 'm-friend': 30000, 'm-rahul': -60000, 'm-priya': 0 },
+      entryCount: 2, expenseCount: 2, totalSpent: 180000, updatedAt: serverTimestamp(),
+    }));
+  });
+});
+

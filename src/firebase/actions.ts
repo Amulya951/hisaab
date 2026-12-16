@@ -7,17 +7,23 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  increment,
   query,
+  runTransaction,
   setDoc,
   updateDoc,
   where,
   writeBatch,
+  type DocumentData,
+  type WriteBatch,
 } from 'firebase/firestore';
 import { fb } from './app';
-import { entryToDoc, groupToDoc } from './convert';
+import { docToEntry, docToGroup, entryToDoc, groupToDoc } from './convert';
 import { currentUid, useCloud } from '../store/useCloud';
-import { computeBalances, isMemberReferenced } from '../lib/balances';
-import { checkExactSplit } from '../lib/split';
+import { isMemberReferenced } from '../lib/balances';
+import { ledgerDelta, summarizeLedger, type Ledger } from '../lib/ledger';
+import { checkExactSplit, withoutZeroShares } from '../lib/split';
 import { formatINR } from '../lib/money';
 import { buildInviteUrl, newInviteToken } from '../lib/invite';
 import { migrateLegacy, type LegacyState } from '../lib/migrate';
@@ -94,6 +100,11 @@ export function createGroup(name: string, friendNames: string[] = []): string {
     inviteToken: newInviteToken(),
     createdAt: t,
     updatedAt: t,
+    // Running totals from the start (lib/ledger.ts): nobody owes anything yet.
+    balances: {},
+    entryCount: 0,
+    expenseCount: 0,
+    totalSpent: 0,
   };
   const batch = writeBatch(db());
   batch.set(groupRef(group.id), groupToDoc(group));
@@ -166,25 +177,43 @@ export function renameMember(group: Group, memberId: string, name: string): Resu
   return { ok: true };
 }
 
+/** What removeMember needs to know about the group's money and history. */
+export interface RemoveContext {
+  /** Current balances (the group's running totals, or added up from its history). */
+  balances: Record<string, Paise>;
+  /** The history loaded on this device (including removed entries). */
+  entries: Entry[];
+  /** True when `entries` is the group's whole history, not just its newest page. */
+  complete: boolean;
+}
+
 /**
  * Host only. Blocked while the person has money outstanding (balances would
  * stop adding up). Removing also takes away their access to the group.
- * People in past expenses are hidden, not deleted, so history still renders.
+ * People in past expenses are hidden, not deleted, so history still renders;
+ * when only part of the history is loaded we can't be sure they aren't in an
+ * older entry, so they are hidden then too.
  */
-export function removeMember(group: Group, memberId: string, entries: Entry[]): Result {
+export function removeMember(group: Group, memberId: string, ctx: RemoveContext): Result {
   const member = group.members.find((m) => m.id === memberId);
   if (!member) return { ok: false, reason: 'Person not found.' };
   if (memberId === group.hostMemberId) return { ok: false, reason: 'The host can’t be removed.' };
 
-  const balance = computeBalances([memberId], entries)[memberId] ?? 0;
+  const balance = ctx.balances[memberId] ?? 0;
   if (balance !== 0) {
     const what = balance > 0 ? `is owed ${formatINR(balance)}` : `owes ${formatINR(-balance)}`;
     return { ok: false, reason: `${member.name} still ${what}. Settle up first.` };
   }
 
-  const pairs: unknown[] = isMemberReferenced(memberId, entries)
+  const hide = !ctx.complete || isMemberReferenced(memberId, ctx.entries);
+  const pairs: unknown[] = hide
     ? [new FieldPath('members', memberId, 'removed'), true]
-    : [new FieldPath('members', memberId), deleteField()];
+    : [
+        new FieldPath('members', memberId),
+        deleteField(),
+        // Their (zero) balance goes too: the rules only allow balances for people in the group.
+        ...(group.balances !== undefined ? [new FieldPath('balances', memberId), deleteField()] : []),
+      ];
   if (member.uid) pairs.push('memberUids', arrayRemove(member.uid));
   pairs.push('updatedAt', now());
   void updateFields(group.id, pairs).catch(report);
@@ -201,15 +230,45 @@ export interface ExpenseInput {
   shares: Record<string, Paise>;
 }
 
-function checkShares(input: ExpenseInput) {
+function checkShares(input: ExpenseInput): Record<string, Paise> {
   // The form validates this already; refuse to save data that breaks the
-  // "shares add up to the amount" invariant no matter what.
-  const check = checkExactSplit(input.amount, input.shares);
+  // "shares add up to the amount" invariant no matter what. People with a
+  // zero share (e.g. ₹0.02 split three ways) aren't part of the expense.
+  const shares = withoutZeroShares(input.shares);
+  const check = checkExactSplit(input.amount, shares);
   if (!check.ok) throw new Error(`Shares (${check.assigned}) do not add up to amount (${input.amount})`);
+  return shares;
+}
+
+/**
+ * Saves a change to one expense/payment together with the exact change it
+ * makes to the group's running totals, in ONE atomic batch: both land or
+ * neither does. The totals move by increment(), so two people adding expenses
+ * at the same moment both count, and it works offline (the batch is queued
+ * and uploaded later, still as one).
+ *
+ * Groups created before running totals existed get only `updatedAt`; their
+ * totals are filled in once from the full history (backfillLedger).
+ * `lastEntryId` tells the security rules which entry the change belongs to.
+ */
+function commitEntry(group: Group, before: Entry | null, after: Entry, write: (b: WriteBatch) => void) {
+  const batch = writeBatch(db());
+  write(batch);
+  const pairs: unknown[] = ['updatedAt', now(), 'lastEntryId', after.id];
+  if (group.balances !== undefined) {
+    const d = ledgerDelta(before, after);
+    for (const [mid, v] of Object.entries(d.balances)) pairs.push(new FieldPath('balances', mid), increment(v));
+    if (d.entryCount) pairs.push('entryCount', increment(d.entryCount));
+    if (d.expenseCount) pairs.push('expenseCount', increment(d.expenseCount));
+    if (d.totalSpent) pairs.push('totalSpent', increment(d.totalSpent));
+  }
+  const [field, value, ...rest] = pairs;
+  batch.update(groupRef(group.id), field as string | FieldPath, value, ...rest);
+  void batch.commit().catch(report);
 }
 
 export function addExpense(group: Group, input: ExpenseInput): void {
-  checkShares(input);
+  const shares = checkShares(input);
   const uid = currentUid();
   const t = now();
   const e: Expense = {
@@ -217,6 +276,7 @@ export function addExpense(group: Group, input: ExpenseInput): void {
     id: newId(),
     groupId: group.id,
     ...input,
+    shares,
     description: clean(input.description).slice(0, 80) || 'Untitled expense',
     createdAt: t,
     createdBy: uid,
@@ -224,41 +284,114 @@ export function addExpense(group: Group, input: ExpenseInput): void {
     updatedBy: uid,
     deleted: false,
   };
-  void setDoc(entryRef(group.id, e.id), entryToDoc(e)).catch(report);
+  commitEntry(group, null, e, (b) => b.set(entryRef(group.id, e.id), entryToDoc(e)));
 }
 
 /** Only the person who added it, or the host (enforced by the rules too). */
 export function updateExpense(group: Group, expense: Expense, input: ExpenseInput): void {
-  checkShares(input);
-  void updateDoc(entryRef(group.id, expense.id), {
+  const shares = checkShares(input);
+  const patch = {
     description: clean(input.description).slice(0, 80) || 'Untitled expense',
     amount: input.amount,
     paidBy: input.paidBy,
     splitMode: input.splitMode,
-    shares: input.shares,
+    shares,
     updatedAt: now(),
     updatedBy: currentUid(),
-  }).catch(report);
+  };
+  commitEntry(group, expense, { ...expense, ...patch }, (b) => b.update(entryRef(group.id, expense.id), patch));
 }
 
 export function addSettlement(group: Group, input: { from: string; to: string; amount: Paise }): void {
-  if (input.amount <= 0 || input.from === input.to) throw new Error('Invalid settlement');
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0 || input.from === input.to) {
+    throw new Error('Invalid settlement');
+  }
   const uid = currentUid();
   const t = now();
   const s: Settlement = {
     kind: 'settlement', id: newId(), groupId: group.id, ...input,
     createdAt: t, createdBy: uid, updatedAt: t, updatedBy: uid, deleted: false,
   };
-  void setDoc(entryRef(group.id, s.id), entryToDoc(s)).catch(report);
+  commitEntry(group, null, s, (b) => b.set(entryRef(group.id, s.id), entryToDoc(s)));
 }
 
 /** Soft delete: hidden everywhere and excluded from balances, but kept on record. */
 export function removeEntry(group: Group, entry: Entry): void {
+  if (entry.deleted) return;
   const uid = currentUid();
   const t = now();
-  void updateDoc(entryRef(group.id, entry.id), {
-    deleted: true, deletedAt: t, deletedBy: uid, updatedAt: t, updatedBy: uid,
-  }).catch(report);
+  const patch = { deleted: true, deletedAt: t, deletedBy: uid, updatedAt: t, updatedBy: uid };
+  commitEntry(group, entry, { ...entry, ...patch } as Entry, (b) => b.update(entryRef(group.id, entry.id), patch));
+}
+
+// ─── Running totals for older groups ─────────────────────────────────────────
+
+/**
+ * The totals for a complete history, keyed only by people in the group. A
+ * person who has left with a zero balance is simply dropped; anyone else
+ * missing from the group means the history can't be summed safely (null).
+ */
+export function ledgerForGroup(group: Pick<Group, 'members'>, entries: readonly Entry[]): Ledger | null {
+  const ids = new Set(group.members.map((m) => m.id));
+  const ledger = summarizeLedger([...ids], entries);
+  for (const [id, v] of Object.entries(ledger.balances)) {
+    if (ids.has(id)) continue;
+    if (v !== 0) return null;
+    delete ledger.balances[id];
+  }
+  return ledger;
+}
+
+const backfillTried = new Set<string>();
+
+/**
+ * One-time upgrade of a group created before running totals existed: adds up
+ * its whole history once and stores the totals on the group, so from then on
+ * opening it costs one read. Runs silently in the background, once per group
+ * per session, and only online.
+ *
+ * In a transaction: the group is read first, then the history straight from
+ * the server, and the write only lands if the group hasn't changed meanwhile
+ * (every expense saved by this version of the app touches the group), so an
+ * expense added at the same moment can't be missed. If someone else upgraded
+ * it first, nothing is written.
+ */
+export async function backfillLedger(gid: string): Promise<void> {
+  if (backfillTried.has(gid)) return;
+  backfillTried.add(gid);
+  try {
+    await runTransaction(db(), async (tx) => {
+      const snap = await tx.get(groupRef(gid));
+      if (!snap.exists() || snap.data().balances !== undefined) return;
+      const group = docToGroup(gid, snap.data());
+      const history = await getDocsFromServer(collection(db(), 'groups', gid, 'entries'));
+      const ledger = ledgerForGroup(group, history.docs.map((d) => docToEntry(d.id, d.data())));
+      if (!ledger) throw new Error('History names people who are no longer in the group');
+      tx.update(groupRef(gid), { ...ledger, updatedAt: now() } satisfies DocumentData);
+    });
+  } catch (err) {
+    // Not fatal: the group keeps working from its full history and tries again next time.
+    console.warn('Could not set up running balances for group', gid, err);
+  }
+}
+
+/**
+ * Every group with all its expenses and payments (not removed ones), for the
+ * JSON backup. Only the open group's history is kept on the device, so the
+ * others are read once here (from the offline copy when there's no network).
+ */
+export async function exportAllData(): Promise<{ groups: Group[]; entries: Entry[] }> {
+  const { groups } = useCloud.getState();
+  const lists = await Promise.all(
+    groups.map((g) =>
+      getDocs(collection(db(), 'groups', g.id, 'entries')).then((snap) =>
+        snap.docs.map((d) => docToEntry(d.id, d.data({ serverTimestamps: 'estimate' }))),
+      ),
+    ),
+  );
+  const entries = lists.flat().filter((e) => !e.deleted);
+  entries.sort((a, b) => a.createdAt - b.createdAt);
+  return { groups, entries };
 }
 
 // ─── Invite links ────────────────────────────────────────────────────────────
@@ -373,6 +506,10 @@ export async function migrateLocalData(legacy: LegacyState): Promise<number> {
       mine.slice(i, i + 400).forEach((e) => b.set(entryRef(g.id, e.id), entryToDoc(e)));
       await confirmed(b.commit(), 30_000);
     }
+    // Then its running totals, from exactly the history just uploaded (no reads).
+    // If this fails, the group fills them in itself the first time it's opened.
+    const ledger = ledgerForGroup(g, mine);
+    if (ledger) await updateDoc(groupRef(g.id), { ...ledger, updatedAt: now() }).catch(() => {});
     moved++;
   }
   return moved;

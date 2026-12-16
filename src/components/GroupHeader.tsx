@@ -1,5 +1,4 @@
 import { Copy, MoreHorizontal, UserPlus } from 'lucide-react';
-import { totalSpent } from '../lib/balances';
 import type { GroupView } from '../store/useGroupView';
 import { AmountSkeleton } from './Skeletons';
 import { Money } from './ui/Money';
@@ -22,9 +21,9 @@ interface Props {
  * Faint ledger ruling behind it (.ledger-ruled in index.css).
  */
 export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading = false }: Props) {
-  const { group, activeMembers, entries, balances } = view;
+  const { group, activeMembers, balances, entryCount } = view;
   const mine = balances[view.meId] ?? 0;
-  const spent = totalSpent(entries);
+  const spent = view.totalSpent;
 
   return (
     <section className={cx(card, 'ledger-ruled @container relative mx-4 overflow-hidden p-5')}>
@@ -53,7 +52,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading
         ) : (
           <div className="relative mt-5">
             <p className="font-display text-base text-muted">
-              {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entries.length ? 'You’re all square' : 'Nothing yet'}
+              {mine > 0 ? 'You are owed' : mine < 0 ? 'You owe' : entryCount ? 'You’re all square' : 'Nothing yet'}
             </p>
             <p
               className={cx(
@@ -81,7 +80,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading
             )}
             <span>{activeMembers.length > 1 ? 'Members' : 'Invite'}</span>
           </button>
-          <button type="button" onClick={onCopySummary} className={btn.small} disabled={entries.length === 0}>
+          <button type="button" onClick={onCopySummary} className={btn.small} disabled={entryCount === 0}>
             <Copy className="size-4" /> <span>Copy summary</span>
           </button>
         </div>

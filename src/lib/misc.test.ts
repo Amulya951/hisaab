@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildSummaryText } from './summary';
 import { createBackup, parseBackup } from './backup';
 import { myMonthlyShare } from './stats';
-import { computeBalances } from './balances';
+import { computeBalances, totalSpent } from './balances';
 import { simplifyDebts } from './settle';
 import type { Entry, Group } from '../types';
 
@@ -31,7 +31,8 @@ describe('buildSummaryText', () => {
     const balances = computeBalances(['me', 'r', 'p'], entries);
     const text = buildSummaryText({
       group,
-      entries,
+      totalSpent: totalSpent(entries),
+      expenseCount: 2,
       balances,
       transfers: simplifyDebts(balances),
       nameOf: (id) => group.members.find((m) => m.id === id)!.name,
@@ -56,7 +57,7 @@ describe('buildSummaryText', () => {
   });
 
   it('says all settled when there is nothing to pay', () => {
-    const text = buildSummaryText({ group, entries: [], balances: {}, transfers: [], nameOf: (id) => id });
+    const text = buildSummaryText({ group, totalSpent: 0, expenseCount: 0, balances: {}, transfers: [], nameOf: (id) => id });
     expect(text).toContain('All settled up');
   });
 });

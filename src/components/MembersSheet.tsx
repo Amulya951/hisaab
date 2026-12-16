@@ -59,7 +59,11 @@ function MembersEditor({ view }: { view: GroupView }) {
 
   const confirmRemove = () => {
     if (!toRemove) return;
-    const res = removeMember(group, toRemove.id, allEntries ?? view.entries);
+    const res = removeMember(group, toRemove.id, {
+      balances,
+      entries: allEntries ?? view.entries,
+      complete: view.historyComplete,
+    });
     toast(res.ok ? `Removed ${view.fullNameOf(toRemove.id)}` : res.reason);
     setToRemove(null);
   };

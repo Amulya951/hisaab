@@ -1,31 +1,51 @@
 import { onIdTokenChanged, type User } from 'firebase/auth';
-import { collection, doc, onSnapshot, query, setDoc, where, type Unsubscribe } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  limit as limitTo,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
 import { fb, isConfigured } from './app';
 import { docToEntry, docToGroup, docToProfile } from './convert';
-import { emptyData, useCloud } from '../store/useCloud';
-import type { Entry } from '../types';
+import { backfillLedger } from './actions';
+import { activeGroupOf, emptyData, newHistoryPaging, useCloud } from '../store/useCloud';
+import { usePrefs } from '../store/usePrefs';
+import type { Entry, Group } from '../types';
 
 /**
  * Keeps store/useCloud.ts in sync with Firestore for the signed-in account:
  *
- *   auth state ─┬─ my profile            users/{uid}
- *               ├─ my groups             groups where memberUids contains uid
- *               ├─ each group's entries  groups/{gid}/entries
- *               └─ group-mates' profiles users/{uid} (names + photos)
+ *   auth state ─┬─ my profile               users/{uid}
+ *               ├─ my groups                groups where memberUids contains uid
+ *               │                           (1 read per group; each carries its running balances)
+ *               └─ the OPEN group only ─┬─ its newest entries   groups/{gid}/entries, 50 at a time
+ *                                       └─ group-mates' profiles users/{uid} (names + photos)
  *
- * Listeners fire instantly for this device's own writes (even offline) and
- * within a second or two for other people's.
+ * Groups that aren't open cost nothing after their one document: switching
+ * away stops their entry and profile listeners. Listeners fire instantly for
+ * this device's own writes (even offline) and within a second or two for
+ * other people's.
  */
 
 let activeUid: string | null = null;
 const base: Unsubscribe[] = [];
-const entrySubs = new Map<string, Unsubscribe>();
 const profileSubs = new Map<string, Unsubscribe>();
+/** The one entries listener: which group, and how many entries (null = all of them). */
+let entriesSub: { gid: string; limit: number | null; unsub: Unsubscribe } | null = null;
+
+function stopEntries() {
+  entriesSub?.unsub();
+  entriesSub = null;
+}
 
 function stopData() {
   base.splice(0).forEach((u) => u());
-  entrySubs.forEach((u) => u());
-  entrySubs.clear();
+  stopEntries();
   profileSubs.forEach((u) => u());
   profileSubs.clear();
   activeUid = null;
@@ -58,26 +78,73 @@ function watchProfile(uid: string, createIfMissing?: User) {
   profileSubs.set(uid, unsub);
 }
 
-function watchEntries(gid: string) {
-  if (entrySubs.has(gid)) return;
+/**
+ * Names and photos of the open group's members (plus mine). Profiles already
+ * fetched stay in the store, so switching back and forth costs nothing extra;
+ * listeners for people not in the open group are stopped, so photos (~15 KB
+ * each) of groups you don't open aren't downloaded at start-up.
+ */
+function syncProfiles(group: Group | undefined) {
+  if (!activeUid) return;
+  const wanted = new Set([activeUid, ...(group?.memberUids ?? [])]);
+  for (const [uid, unsub] of profileSubs) {
+    if (!wanted.has(uid)) {
+      unsub();
+      profileSubs.delete(uid);
+    }
+  }
+  wanted.forEach((uid) => watchProfile(uid));
+}
+
+const newestFirst = (a: Entry, b: Entry) => b.createdAt - a.createdAt;
+
+/**
+ * Follows one group's entries: the newest `limit` of them, or all of them
+ * (limit null) for a group whose running balances aren't there yet, because
+ * its balances are then added up from the full history.
+ */
+function watchEntries(gid: string, limit: number | null) {
+  stopEntries();
   const { db } = fb();
+  const all = collection(db, 'groups', gid, 'entries');
+  const q = limit === null ? all : query(all, orderBy('createdAt', 'desc'), limitTo(limit));
   const unsub = onSnapshot(
-    collection(db, 'groups', gid, 'entries'),
+    q,
     { includeMetadataChanges: true }, // so "not synced yet" markers clear when the server confirms
     (snap) => {
       const list: Entry[] = [];
       const pending: string[] = [];
       snap.forEach((d) => {
-        list.push(docToEntry(d.id, d.data()));
+        list.push(docToEntry(d.id, d.data({ serverTimestamps: 'estimate' })));
         if (d.metadata.hasPendingWrites) pending.push(d.id);
       });
-      list.sort((a, b) => b.createdAt - a.createdAt);
-      useCloud.setState((s) => ({ entries: { ...s.entries, [gid]: list }, pending: { ...s.pending, [gid]: pending } }));
+      list.sort(newestFirst);
+      // An answer from this device's cache may be short of the real history:
+      // keep the last word on "are there older ones" until the server answers.
+      const unsure = snap.metadata.fromCache && navigator.onLine;
+      useCloud.setState((s) => {
+        const mine = s.history.groupId === gid;
+        const hasMore =
+          limit === null ? false : snap.size >= limit ? true : unsure && mine ? s.history.hasMore : false;
+        return {
+          entries: { ...s.entries, [gid]: list },
+          pending: { ...s.pending, [gid]: pending },
+          ...(mine
+            ? {
+                history: {
+                  ...s.history,
+                  hasMore,
+                  loadingMore: s.history.loadingMore && unsure,
+                  synced: !snap.metadata.fromCache,
+                },
+              }
+            : {}),
+        };
+      });
     },
     () => {
       // Typically: we were removed from the group. Drop its data.
-      entrySubs.get(gid)?.();
-      entrySubs.delete(gid);
+      if (entriesSub?.gid === gid) stopEntries();
       useCloud.setState((s) => {
         const { [gid]: _e, ...entries } = s.entries;
         const { [gid]: _p, ...pending } = s.pending;
@@ -85,7 +152,37 @@ function watchEntries(gid: string) {
       });
     },
   );
-  entrySubs.set(gid, unsub);
+  entriesSub = { gid, limit, unsub };
+}
+
+/**
+ * Points the entry and profile listeners at the open group. Runs whenever the
+ * groups change, another group is picked, or older entries are asked for.
+ */
+function syncActiveGroup() {
+  if (!activeUid) return;
+  const { groups, history } = useCloud.getState();
+  const group = activeGroupOf(groups, usePrefs.getState().activeGroupId);
+  syncProfiles(group);
+  if (!group) {
+    stopEntries();
+    return;
+  }
+
+  if (history.groupId !== group.id) {
+    useCloud.setState({ history: newHistoryPaging(group.id) });
+    return syncActiveGroup(); // again, with this group's first page
+  }
+
+  const hasLedger = group.balances !== undefined;
+  if (!hasLedger && navigator.onLine) void backfillLedger(group.id);
+
+  // Groups with running balances need only the newest page of history; older
+  // groups need all of it until their balances have been filled in. A group
+  // already followed in full stays that way until it's closed.
+  const limit = hasLedger ? history.limit : null;
+  if (entriesSub?.gid === group.id && (entriesSub.limit === limit || entriesSub.limit === null)) return;
+  watchEntries(group.id, limit);
 }
 
 function startData(user: User) {
@@ -100,26 +197,27 @@ function startData(user: User) {
   const fallback = setTimeout(() => useCloud.setState({ groupsLoaded: true }), 5000);
   base.push(() => clearTimeout(fallback));
 
+  // Re-point the listeners when another group is opened or more history is asked for.
+  base.push(
+    usePrefs.subscribe((s, prev) => {
+      if (s.activeGroupId !== prev.activeGroupId) syncActiveGroup();
+    }),
+    useCloud.subscribe((s, prev) => {
+      if (s.history.limit !== prev.history.limit) syncActiveGroup();
+    }),
+  );
+
   base.push(
     onSnapshot(
       query(collection(db, 'groups'), where('memberUids', 'array-contains', user.uid)),
       { includeMetadataChanges: true }, // so we hear when the server confirms "no groups"
       (snap) => {
-        const groups = snap.docs.map((d) => docToGroup(d.id, d.data())).sort((a, b) => a.createdAt - b.createdAt);
+        const groups = snap.docs
+          .map((d) => docToGroup(d.id, d.data({ serverTimestamps: 'estimate' })))
+          .sort((a, b) => a.createdAt - b.createdAt);
         const settled = !snap.metadata.fromCache || groups.length > 0 || !navigator.onLine;
         useCloud.setState((s) => ({ groups, groupsLoaded: s.groupsLoaded || settled }));
-
-        // Follow each group's entries; stop following groups we left.
-        const ids = new Set(groups.map((g) => g.id));
-        groups.forEach((g) => watchEntries(g.id));
-        for (const [gid, unsub] of entrySubs) {
-          if (!ids.has(gid)) {
-            unsub();
-            entrySubs.delete(gid);
-          }
-        }
-        // Names and photos of everyone who has joined my groups.
-        groups.flatMap((g) => g.memberUids).forEach((uid) => watchProfile(uid));
+        syncActiveGroup();
       },
       (err) => {
         // Not expected once signed in and verified. A dead listener would leave
