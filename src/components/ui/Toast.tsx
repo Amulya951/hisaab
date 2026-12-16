@@ -31,12 +31,12 @@ export function Toaster() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-[max(4.5rem,calc(env(safe-area-inset-top)+4rem))] z-[60] flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 top-[max(4.5rem,calc(env(safe-area-inset-top)+4rem))] z-[60] lg:top-6 flex justify-center px-4"
     >
       {message && (
         <div
           key={key}
-          className="animate-sheet rounded-2xl border border-line bg-surface-2 px-4 py-2.5 text-sm font-medium text-ink shadow-xl"
+          className="animate-sheet rounded-md border border-line bg-surface px-4 py-2.5 text-sm font-medium text-ink shadow-float"
         >
           {message}
         </div>

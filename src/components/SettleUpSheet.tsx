@@ -100,8 +100,8 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
         <label htmlFor="settle-amount" className={label}>
           Amount
         </label>
-        <div className="flex items-baseline gap-1 rounded-2xl bg-surface-2 px-4 py-3">
-          <span className="text-2xl font-semibold text-muted">₹</span>
+        <div className="flex items-baseline gap-1 rounded-md border border-line-strong bg-surface px-4 py-3 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
+          <span className="text-xl font-medium text-muted">₹</span>
           <input
             id="settle-amount"
             value={amountStr}
@@ -113,13 +113,13 @@ function SettleForm({ view, draft, onDone }: { view: GroupView; draft: Transfer 
             placeholder="0"
             autoComplete="off"
             autoFocus={!draft}
-            className="w-full bg-transparent text-3xl font-bold tabular-nums outline-none placeholder:text-muted/40"
+            className="w-full bg-transparent text-xl font-semibold tabular-nums outline-none placeholder:text-muted/40"
           />
         </div>
         {suggested && suggested.amount !== amount && (
           <button
             type="button"
-            className="mt-2 text-sm font-medium text-pos underline-offset-2 hover:underline"
+            className="mt-2 rounded-sm text-sm font-medium text-pos underline-offset-2 transition hover:underline active:opacity-70"
             onClick={() => setAmountStr(paiseToInput(suggested.amount))}
           >
             Use full amount owed: {formatINR(suggested.amount)}

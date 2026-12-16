@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -14,21 +14,26 @@
     <!-- iOS home-screen behaviour -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- "default" = dark status-bar text, readable on the light (primary) theme -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Hisaab" />
-    <meta name="theme-color" content="#06110d" />
+    <!-- Light --bg from src/index.css (a unit test keeps these in step) -->
+    <meta name="theme-color" content="#fbf8f1" />
 
     <!--
-      Apply the saved theme before first paint so light-mode users don't see
-      a dark flash. Reads the same localStorage key as store/usePrefs.ts
-      (falling back to v1's "hisaab" key before the first run of v2).
+      Apply the saved theme before first paint so dark-mode users don't see a
+      light flash. Same rule as initialTheme() in store/usePrefs.ts: the saved
+      v2 choice, else v1's (which defaulted to dark), else light.
+      #141310 is the dark --bg from src/index.css (a unit test keeps it in step).
     -->
     <script>
       try {
-        var s = JSON.parse(localStorage.getItem('hisaab-prefs') || localStorage.getItem('hisaab') || '{}');
-        if (s.state && s.state.theme === 'light') {
-          document.documentElement.classList.remove('dark');
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f2f5f3');
+        var p = localStorage.getItem('hisaab-prefs'), v1 = localStorage.getItem('hisaab'), t = 'light';
+        if (p) t = (JSON.parse(p).state || {}).theme || 'light';
+        else if (v1) t = (JSON.parse(v1).state || {}).theme === 'light' ? 'light' : 'dark';
+        if (t === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#141310');
         }
       } catch (e) {}
     </script>

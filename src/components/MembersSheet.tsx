@@ -32,7 +32,7 @@ export function MembersSheet({ open, onClose, view }: { open: boolean; onClose: 
 
 async function shareInvite(text: string) {
   const res = await shareText(text);
-  if (res === 'copied') toast('Invite copied. Paste it in WhatsApp 📋');
+  if (res === 'copied') toast('Invite copied. Paste it in WhatsApp.');
   else if (res === 'failed') toast("Couldn't copy on this browser");
 }
 
@@ -120,7 +120,7 @@ function MembersEditor({ view }: { view: GroupView }) {
       </ul>
 
       {!isHost && (
-        <p className="mt-4 rounded-2xl bg-surface-2 p-3 text-xs text-muted">
+        <p className="mt-4 rounded-md bg-surface-2 p-3 text-xs text-muted">
           Only the host, {view.fullNameOf(group.hostMemberId)}, can add, rename or remove people.
         </p>
       )}
@@ -162,7 +162,7 @@ function GroupLinkCard({ view }: { view: GroupView }) {
   };
 
   return (
-    <div className="rounded-2xl bg-surface-2/70 p-4">
+    <div className="rounded-md bg-surface-2/70 p-4">
       <p className="flex items-center gap-2 font-semibold">
         <Link2 className="size-4 text-pos" /> Invite with a link
       </p>
@@ -311,7 +311,7 @@ function MemberRow({
       </div>
 
       {personalLink && (
-        <div className="animate-fade mt-2 ml-12 rounded-2xl bg-surface-2/70 p-3 text-sm">
+        <div className="animate-fade mt-2 ml-12 rounded-md bg-surface-2/70 p-3 text-sm">
           <p className="text-muted">
             Link for <strong className="text-ink">{member.name}</strong> only. It works once.
           </p>
@@ -341,7 +341,7 @@ function Badge({ children, tone = 'default' }: { children: string; tone?: 'defau
   return (
     <span
       className={cx(
-        'shrink-0 rounded-full px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide',
+        'shrink-0 rounded-sm px-1.5 py-px text-xs font-medium',
         tone === 'accent' ? 'bg-accent/20 text-pos' : 'bg-surface-2 text-muted',
       )}
     >

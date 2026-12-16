@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Eye, EyeOff, Mail } from 'lucide-react';
+import { Eye, EyeOff, Mail, UserPlus } from 'lucide-react';
 import { MIN_PASSWORD, authErrorMessage, resetPassword, signIn, signUp } from '../firebase/auth';
 import { usePrefs } from '../store/usePrefs';
 import { AuthLayout } from './StatusScreens';
@@ -57,13 +57,16 @@ export function AuthScreen() {
   return (
     <AuthLayout>
       {invited && mode !== 'reset' && (
-        <p className="mb-5 rounded-2xl bg-accent/15 p-3 text-center text-sm text-ink">
-          🎉 You've been invited to a group. {mode === 'signup' ? 'Create an account' : 'Sign in'} to join it.
+        <p className="mb-5 flex items-start gap-2 rounded-md bg-accent/15 p-3 text-sm text-ink">
+          <UserPlus className="mt-0.5 size-4 shrink-0 text-pos" aria-hidden />
+          <span>
+            You've been invited to a group. {mode === 'signup' ? 'Create an account' : 'Sign in'} to join it.
+          </span>
         </p>
       )}
 
       {mode !== 'reset' ? (
-        <div role="tablist" aria-label="Account" className="mb-6 grid grid-cols-2 rounded-2xl bg-surface-2 p-1">
+        <div role="tablist" aria-label="Account" className="mb-6 grid grid-cols-2 rounded-md bg-surface-2 p-1">
           {(['signin', 'signup'] as const).map((m) => (
             <button
               key={m}
@@ -72,8 +75,8 @@ export function AuthScreen() {
               aria-selected={mode === m}
               onClick={() => switchTo(m)}
               className={cx(
-                'h-10 rounded-xl text-sm font-semibold transition',
-                mode === m ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                'h-10 rounded-sm text-sm font-semibold transition active:scale-[.98]',
+                mode === m ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
               )}
             >
               {m === 'signin' ? 'Sign in' : 'Create account'}
@@ -82,7 +85,7 @@ export function AuthScreen() {
         </div>
       ) : (
         <div className="mb-6">
-          <h2 className="text-lg font-semibold">Reset your password</h2>
+          <h2 className="font-display text-lg font-medium">Reset your password</h2>
           <p className="mt-1 text-sm text-muted">We'll email you a link to choose a new one.</p>
         </div>
       )}
@@ -132,7 +135,7 @@ export function AuthScreen() {
               {mode === 'signin' && (
                 <button
                   type="button"
-                  className="mb-2 text-xs font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
+                  className="mb-2 rounded-sm text-xs font-medium text-muted underline-offset-2 transition hover:text-ink hover:underline active:opacity-70"
                   onClick={() => switchTo('reset')}
                 >
                   Forgot password?
@@ -167,7 +170,7 @@ export function AuthScreen() {
           </p>
         )}
         {notice && (
-          <p className="flex gap-2 rounded-2xl bg-surface-2 p-3 text-sm" role="status">
+          <p className="flex gap-2 rounded-md bg-surface-2 p-3 text-sm" role="status">
             <Mail className="mt-0.5 size-4 shrink-0 text-muted" /> {notice}
           </p>
         )}
@@ -183,7 +186,7 @@ export function AuthScreen() {
         )}
       </form>
 
-      <p className="mt-8 text-center text-xs text-muted/80">
+      <p className="mt-8 text-center text-xs text-muted">
         {mode === 'signup'
           ? "We'll email you a link to confirm it's really you."
           : 'Passwords are handled by Firebase Authentication and never stored by Hisaab.'}

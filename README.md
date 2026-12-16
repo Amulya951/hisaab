@@ -47,7 +47,7 @@ It runs on Firebase's free plan: no ads, no paywall, no server to maintain.
 - **Settle up**: record a payment from a suggestion (one tap, editable for partial payments) or between any two people.
 - **History**: newest first, grouped by day, showing your stake in each entry ("you lent ₹900"). Tap an entry for per-person shares, who added it, and Edit.
 - **Copy summary**: one tap copies a WhatsApp-formatted summary of who pays whom.
-- Dark mode by default, with a light mode toggle. Mobile-first layout, installable as a PWA.
+- Light mode by default, with a dark mode toggle. Mobile-first, with a three-column layout on desktop; installable as a PWA.
 
 ## Firebase
 
@@ -103,6 +103,7 @@ With `dev:emu`, nothing touches the real project and no real emails are sent; th
   - Only the host can make personal links or reset the group link.
 - **Shared devices.** Signing out also wipes this device's offline copy of your groups. Changing your password signs out your other devices.
 - **Profiles.** Friends in your groups can see your name and photo. Your email is never shown to them.
+- **Browser protections.** The site can't be shown inside another website's frame (this stops click-jacking tricks), browsers may not guess file types, and other sites only ever see the site's address, never a full link, so an invite token can't leak. HTTPS is always on. All set in [`vercel.json`](vercel.json).
 - **Tested.** All of the above is enforced by [`firestore.rules`](firestore.rules) and covered by 34 rules tests (`npm run test:rules`). Hiding a button in the app is never the only protection.
 
 ## Install on your phone (PWA)
@@ -140,23 +141,31 @@ Each step clears at least one person, so there are at most *n − 1* transfers. 
 ```
 firestore.rules            ← who can read/write what (the security model)
 rules-tests/               ← tests for the rules, run against the emulator
+tests/                     ← checks on project files: colour contrast, theme colours, no emoji, the re2js stand-in
+vercel.json                ← hosting: caching and the browser security headers
 public/icon.png            ← your logo (source of truth); icons/ are generated from it
 src/
+  index.css                design tokens: colours (light + dark), type, spacing, keyframes
   firebase/
+    config.ts              which Firebase project this copy uses (public values, not secrets)
     app.ts                 Firebase setup (real project or local emulators)
     auth.ts                sign up / in / out, verification, password reset + change
     sync.ts                live listeners → store/useCloud.ts
     actions.ts             every write (groups, people, expenses, invites, profile, migration)
     convert.ts             Firestore ⇄ app types
   lib/                     pure functions + Vitest tests
-    money, split, balances, settle, summary, permissions, invite, migrate, backup, upi, categories, stats
+    money, moneyFlow, split, balances, settle, summary, permissions, invite, migrate, backup, upi, categories, stats
   store/
     useCloud.ts            live mirror of your Firestore data
     usePrefs.ts            per-device settings (theme, active group, pending invite)
     useGroupView.ts        derived data for the active group (balances, "You", permissions…)
-  components/              AuthScreen, VerifyEmailScreen, ProfileSheet, JoinSheet, MembersSheet,
-                           ExpenseForm, BalancesList, HistoryList, SettleUpSheet, …
-  utils/                   clipboard, share, image (photo resize), download, date, id
+  components/              screens and sheets: AuthScreen, VerifyEmailScreen, ProfileSheet, JoinSheet,
+                           MembersSheet, ExpenseForm, BalancesList, HistoryList, SettleUpSheet, …
+    layout/                desktop only: DesktopFrame (the grid), Rail (groups), SidePanel (actions)
+    ui/                    shared building blocks: Sheet, ConfirmDialog, Avatar, Money, Stamp, Toast, icons, styles
+  motion/                  animation timings, the lazily loaded animation engine, the theme-switch reveal
+  vendor/                  re2js-lite.ts, a small stand-in for a large Firebase dependency (the file explains why)
+  utils/                   clipboard, share, image (photo resize), download, date, id, useMediaQuery
 ```
 
 ## Roadmap
@@ -168,4 +177,4 @@ src/
 
 ## Tech
 
-React 19 · Vite 8 · TypeScript · Tailwind CSS 4 · Zustand 5 · Firebase (Auth + Firestore) · vite-plugin-pwa (Workbox) · Vitest · lucide-react
+React 19 · Vite 8 · TypeScript · Tailwind CSS 4 · Zustand 5 · Firebase (Auth + Firestore) · vite-plugin-pwa (Workbox) · Vitest · lucide-react · Motion · Number Flow · Fraunces + Geist (self-hosted fonts)

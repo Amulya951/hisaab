@@ -3,10 +3,11 @@ import { createGroup, renameGroup } from '../firebase/actions';
 import { usePrefs } from '../store/usePrefs';
 import type { Group } from '../types';
 import { Sheet } from './ui/Sheet';
+import { ExpenseIcon } from './ui/icons';
+import { GROUP_PRESETS } from './ui/iconKeys';
 import { toast } from './ui/Toast';
 import { btn, chip, input, label } from './ui/styles';
 
-const SUGGESTIONS = ['🏠 PG', '🏖️ Goa trip', '🍱 Office lunch', '🎉 Party'];
 
 type Props =
   | { mode: 'create'; open: boolean; onClose: () => void; initialName?: string }
@@ -75,9 +76,10 @@ function GroupForm(props: Props) {
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
         {props.mode === 'create' && (
           <div className="mt-3 flex flex-wrap gap-2">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} type="button" className={chip(name === s)} onClick={() => setName(s)}>
-                {s}
+            {GROUP_PRESETS.map((s) => (
+              <button key={s.label} type="button" className={chip(name === s.label)} onClick={() => setName(s.label)}>
+                <ExpenseIcon icon={s.icon} className="size-4" />
+                {s.label}
               </button>
             ))}
           </div>

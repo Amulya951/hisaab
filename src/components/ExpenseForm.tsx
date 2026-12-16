@@ -6,12 +6,15 @@ import { checkExactSplit, splitEqually, withoutZeroShares } from '../lib/split';
 import { addExpense, updateExpense } from '../firebase/actions';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
+import { ExpenseIcon } from './ui/icons';
+import { QUICK_EXPENSES } from './ui/iconKeys';
 import { Avatar } from './ui/Avatar';
+import { Money } from './ui/Money';
 import { toast } from './ui/Toast';
 import { btn, chip, cx, input, label } from './ui/styles';
 
-/** One-tap descriptions for the most common expenses. */
-const QUICK = ['🍕 Food', '☕ Chai', '🚕 Cab', '🛒 Groceries', '🎬 Movie', '⛽ Fuel'];
+/** Shared by the "Add expense" buttons (phone FAB, desktop panel) and the sheet they open. */
+export const ADD_EXPENSE_MORPH = 'add-expense';
 
 interface Props {
   open: boolean;
@@ -34,6 +37,8 @@ export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: P
       open={open}
       onClose={onClose}
       title={editing ? 'Edit expense' : 'Add expense'}
+      // A new expense grows out of the "Add expense" button; editing slides up like other sheets.
+      layoutId={editing ? undefined : ADD_EXPENSE_MORPH}
       footer={
         <button type="submit" form="expense-form" className={`${btn.primary} w-full`}>
           {editing ? 'Save changes' : 'Save expense'}
@@ -160,7 +165,7 @@ function ExpenseFormBody({
   return (
     <form id="expense-form" onSubmit={submit} className="space-y-6" noValidate>
       {members.length === 1 && onManageMembers && (
-        <div className="flex items-center gap-3 rounded-2xl bg-surface-2 p-3 text-sm">
+        <div className="flex items-center gap-3 rounded-md bg-surface-2 p-3 text-sm">
           <span className="flex-1 text-muted">It's just you in this group so far.</span>
           <button type="button" className={btn.small} onClick={onManageMembers}>
             Add friends
@@ -174,22 +179,36 @@ function ExpenseFormBody({
           Amount in rupees
         </label>
         <div className="flex items-baseline justify-center gap-1">
-          <span className="text-3xl font-semibold text-muted">₹</span>
-          <input
-            id="amount"
-            ref={amountRef}
-            value={amountStr}
-            onChange={(e) => setAmountStr(e.target.value)}
-            onKeyDown={onAmountKey}
-            inputMode="decimal"
-            enterKeyHint="next"
-            placeholder="0"
-            autoFocus={!editing}
-            autoComplete="off"
-            // Grow with the typed value so the ₹ sign hugs the number.
-            style={{ width: `${Math.max(amountStr.length, 1) + 0.5}ch` }}
-            className="max-w-full min-w-[1.5ch] bg-transparent text-center text-5xl font-bold tracking-tight tabular-nums outline-none placeholder:text-muted/40"
-          />
+          <span className="text-xl font-medium text-muted">₹</span>
+          {/*
+            The input takes the exact width of its text: an invisible copy of the value sits in the
+            same grid cell and sizes it. (A width in ch guessed wrong for "." and ",", which left a
+            gap between ₹ and the number.) pr-0.5 leaves room for the caret. The input draws no
+            outline, so the underline marks focus instead; it is always 2px so nothing moves.
+          */}
+          <span className="inline-grid max-w-[calc(100%-2rem)] min-w-0 border-b-2 border-transparent transition-colors focus-within:border-focus">
+            <span
+              aria-hidden
+              className="invisible col-start-1 row-start-1 overflow-hidden pr-0.5 text-display font-semibold whitespace-pre tabular-nums"
+            >
+              {amountStr || '0'}
+            </span>
+            <input
+              id="amount"
+              ref={amountRef}
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              onKeyDown={onAmountKey}
+              inputMode="decimal"
+              enterKeyHint="next"
+              placeholder="0"
+              autoFocus={!editing}
+              autoComplete="off"
+              // size=1: no built-in ~20-character width, so only the copy above sets it
+              size={1}
+              className="col-start-1 row-start-1 w-full min-w-0 bg-transparent pr-0.5 text-display font-semibold tabular-nums outline-none placeholder:text-muted/40"
+            />
+          </span>
         </div>
         {submitted && error && (amount === null || amount === 0) && (
           <p className="mt-1 text-sm text-danger" role="alert">
@@ -213,10 +232,18 @@ function ExpenseFormBody({
           maxLength={60}
           autoComplete="off"
         />
-        <div className="no-scrollbar -mx-5 mt-2 flex gap-2 overflow-x-auto px-5">
-          {QUICK.map((q) => (
-            <button key={q} type="button" className={chip(description === q)} onClick={() => setDescription(q)}>
-              {q}
+        {/* py-1 keeps the chips' focus rings clear of the scroll edge */}
+        <div className="no-scrollbar -mx-5 mt-1 flex gap-2 overflow-x-auto px-5 py-1">
+          {/* One-tap descriptions for the most common expenses (saves the plain word). */}
+          {QUICK_EXPENSES.map((q) => (
+            <button
+              key={q.label}
+              type="button"
+              className={chip(description === q.label)}
+              onClick={() => setDescription(q.label)}
+            >
+              <ExpenseIcon icon={q.icon} className="size-4" />
+              {q.label}
             </button>
           ))}
         </div>
@@ -243,7 +270,11 @@ function ExpenseFormBody({
         <div className="mb-2 flex items-center justify-between">
           <legend className={cx(label, 'mb-0')}>Split</legend>
           {/* Equal / exact toggle */}
-          <div role="radiogroup" aria-label="Split mode" className="flex rounded-full bg-surface-2 p-0.5 text-xs font-semibold">
+          <div
+            role="radiogroup"
+            aria-label="Split mode"
+            className="flex rounded-md bg-surface-2 p-0.5 text-xs font-semibold"
+          >
             {(['equal', 'exact'] as const).map((m) => (
               <button
                 key={m}
@@ -252,7 +283,7 @@ function ExpenseFormBody({
                 aria-checked={mode === m}
                 onClick={() => setMode(m)}
                 className={cx(
-                  'rounded-full px-3 py-1.5 transition',
+                  'rounded-sm px-3 py-1.5 transition active:scale-[.97]',
                   mode === m ? 'bg-accent text-accent-ink' : 'text-muted hover:text-ink',
                 )}
               >
@@ -284,14 +315,14 @@ function ExpenseFormBody({
               {members.length > 2 && (
                 <button
                   type="button"
-                  className="h-9 px-2 text-sm font-medium text-muted hover:text-ink"
+                  className="h-9 rounded-sm px-2 text-sm font-medium text-muted transition hover:text-ink active:opacity-70"
                   onClick={() => setSelected(allSelected ? new Set() : new Set(members.map((m) => m.id)))}
                 >
                   {allSelected ? 'Clear' : 'All'}
                 </button>
               )}
             </div>
-            <EqualPreview amount={amount} count={selectedIds.length} />
+            <EqualPreview amount={amount} ids={selectedIds} shares={shares} nameOf={view.nameOf} />
           </>
         ) : (
           <>
@@ -320,19 +351,36 @@ function ExpenseFormBody({
             {exact && amount !== null && amount > 0 && (
               // Sticky so the running total stays visible while typing in lower rows on a phone.
               <div className="sticky -bottom-5 -mx-5 mt-3 bg-surface px-5 pt-1 pb-3">
-              <div
-                className={cx(
-                  'flex items-center justify-between rounded-2xl px-4 py-2.5 text-sm',
-                  exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
-                )}
-              >
-                <span className="text-muted">
-                  {formatINR(exact.assigned)} of {formatINR(amount)}
-                </span>
-                <span className={cx('font-semibold', exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink')}>
-                  {exact.ok ? '✓ Adds up' : exact.remaining > 0 ? `${formatINR(exact.remaining)} left` : `${formatINR(-exact.remaining)} over`}
-                </span>
-              </div>
+                <div
+                  className={cx(
+                    'flex items-center justify-between rounded-md px-4 py-2.5 text-sm',
+                    exact.ok ? 'bg-accent/15 text-pos' : 'bg-surface-2',
+                  )}
+                >
+                  <span className="text-muted tabular-nums">
+                    <Money paise={exact.assigned} /> of <Money paise={amount} />
+                  </span>
+                  <span
+                    className={cx(
+                      'font-semibold',
+                      exact.ok ? 'text-pos' : exact.remaining < 0 ? 'text-neg' : 'text-ink',
+                    )}
+                  >
+                    {exact.ok ? (
+                      <span className="inline-flex items-center gap-1">
+                        <Check className="size-4" aria-hidden /> Adds up
+                      </span>
+                    ) : exact.remaining > 0 ? (
+                      <>
+                        <Money paise={exact.remaining} className="tabular-nums" /> left
+                      </>
+                    ) : (
+                      <>
+                        <Money paise={-exact.remaining} className="tabular-nums" /> over
+                      </>
+                    )}
+                  </span>
+                </div>
               </div>
             )}
           </>
@@ -349,17 +397,49 @@ function ExpenseFormBody({
   );
 }
 
-/** "₹300 each" — or "₹33.34 / ₹33.33 each" when paise don't divide evenly. */
-function EqualPreview({ amount, count }: { amount: Paise | null; count: number }) {
+/**
+ * "₹300 each" (or "₹33.34 / ₹33.33 each" when paise don't divide evenly), then each person's
+ * share: the same split the form will save, rolling to the new value as the amount is typed.
+ */
+function EqualPreview({
+  amount,
+  ids,
+  shares,
+  nameOf,
+}: {
+  amount: Paise | null;
+  ids: string[];
+  shares: Record<string, Paise> | null;
+  nameOf: (id: string) => string;
+}) {
+  const count = ids.length;
   if (!amount || count === 0) return null;
   const base = Math.floor(amount / count);
   const uneven = amount % count !== 0;
   return (
-    <p className="mt-3 text-sm text-muted">
-      <span className="font-semibold text-ink tabular-nums">
-        {uneven ? `${formatINR(base + 1)} / ${formatINR(base)}` : formatINR(base)}
-      </span>{' '}
-      each · {count} {count === 1 ? 'person' : 'people'}
-    </p>
+    <div className="mt-3">
+      <p className="text-sm text-muted">
+        <span className="font-semibold text-ink tabular-nums">
+          {uneven ? (
+            <>
+              <Money paise={base + 1} /> / <Money paise={base} />
+            </>
+          ) : (
+            <Money paise={base} />
+          )}
+        </span>{' '}
+        each · {count} {count === 1 ? 'person' : 'people'}
+      </p>
+      {shares && count > 1 && (
+        <ul className="mt-2 grid grid-cols-2 gap-x-5 gap-y-1 text-sm" aria-label="Each person's share">
+          {ids.map((id) => (
+            <li key={id} className="flex min-w-0 justify-between gap-2">
+              <span className="truncate text-muted">{nameOf(id)}</span>
+              <Money paise={shares[id] ?? 0} className="tabular-nums" />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

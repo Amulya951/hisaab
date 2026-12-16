@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { isConfigured } from './firebase/app';
 import { deleteGroup, writeErrorMessage } from './firebase/actions';
@@ -12,7 +12,7 @@ import { GroupSelector } from './components/GroupSelector';
 import { GroupFormSheet } from './components/GroupFormSheet';
 import { GroupHeader } from './components/GroupHeader';
 import { MembersSheet } from './components/MembersSheet';
-import { ExpenseForm } from './components/ExpenseForm';
+import { ADD_EXPENSE_MORPH, ExpenseForm } from './components/ExpenseForm';
 import { BalancesList } from './components/BalancesList';
 import { HistoryList } from './components/HistoryList';
 import { ProfileSheet } from './components/ProfileSheet';
@@ -20,27 +20,49 @@ import { JoinSheet } from './components/JoinSheet';
 import { AuthScreen } from './components/AuthScreen';
 import { VerifyEmailScreen } from './components/VerifyEmailScreen';
 import { SetupNeeded, Splash } from './components/StatusScreens';
+import { Rail } from './components/layout/Rail';
+import { SidePanel } from './components/layout/SidePanel';
+import { DesktopFrame } from './components/layout/DesktopFrame';
+import {
+  BalancesSkeleton,
+  DesktopCentreSkeleton,
+  HistoryHeadingSkeleton,
+  HistorySkeleton,
+  PhoneHomeSkeleton,
+  SidePanelSkeleton,
+} from './components/Skeletons';
+import { HisaabMark } from './components/ui/HisaabMark';
+import { DESKTOP_QUERY, useMediaQuery } from './utils/useMediaQuery';
 import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Toaster, toast } from './components/ui/Toast';
 import { AvatarContext, type AvatarInfo } from './components/ui/Avatar';
 import { btn, chip, cx } from './components/ui/styles';
+import { ExpenseIcon } from './components/ui/icons';
+import { GROUP_PRESETS } from './components/ui/iconKeys';
+import { MotionRoot } from './motion/MotionRoot';
+import { m } from 'motion/react';
 
 export default function App() {
   const theme = usePrefs((s) => s.theme);
 
   // Keep <html class="dark"> and the mobile browser chrome colour in sync with the toggle.
-  useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#06110d' : '#f2f5f3');
+  // The chrome colour is read from the --bg token, so index.css stays the only place colours live.
+  // A layout effect, so the class is on <html> as soon as React commits: the theme toggle's
+  // circular reveal (motion/theme.ts) snapshots the page right then.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim();
+    if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
   }, [theme]);
 
   return (
-    <>
+    <MotionRoot>
       <Gate />
       <Toaster />
-    </>
+    </MotionRoot>
   );
 }
 
@@ -68,6 +90,10 @@ type OpenSheet =
 function Home() {
   const groupsLoaded = useCloud((s) => s.groupsLoaded);
   const view = useActiveGroupView();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const entriesReady = useEntriesReady(view?.group.id ?? null);
+  // Everything on screen is real data (so the footer can appear without being pushed down later).
+  const settled = groupsLoaded && entriesReady;
 
   const [tab, setTab] = useState<Tab>('balances');
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -76,7 +102,10 @@ function Home() {
   const close = () => setSheet(null);
 
   const avatarInfo = useMemo<AvatarInfo>(
-    () => (view ? { tones: view.tones, meId: view.meId, photoOf: view.photoOf } : { tones: {}, meId: null, photoOf: () => null }),
+    () =>
+      view
+        ? { tones: view.tones, meId: view.meId, photoOf: view.photoOf }
+        : { tones: {}, meId: null, photoOf: () => null },
     [view],
   );
 
@@ -89,7 +118,7 @@ function Home() {
     if (!view) return;
     // Real names (not "You"): this text is pasted for other people to read.
     const ok = await copyText(buildSummaryText({ ...view, nameOf: view.fullNameOf }));
-    toast(ok ? 'Summary copied. Paste it in WhatsApp 📋' : "Couldn't copy on this browser");
+    toast(ok ? 'Summary copied. Paste it in WhatsApp.' : "Couldn't copy on this browser");
   };
 
   const removeGroup = async () => {
@@ -109,9 +138,199 @@ function Home() {
     }
   };
 
+  // ---- Pieces shared by the phone and desktop layouts ----
+
+  // Loading: placeholders in the shape of the screen, announced once for screen readers.
+  const loadingGroups = (
+    <p className="sr-only" role="status">
+      Loading your groups…
+    </p>
+  );
+  const loadingEntries = !entriesReady && (
+    <p className="sr-only" role="status">
+      Loading expenses…
+    </p>
+  );
+
+  const groupHeader = view && (
+    <GroupHeader
+      view={view}
+      onMembers={() => setSheet('members')}
+      onCopySummary={copySummary}
+      onOptions={() => setSheet('groupOptions')}
+      loading={!entriesReady}
+    />
+  );
+
+  // Nudge to invite friends: a group with only you can't split anything
+  const nudge = view && view.activeMembers.length === 1 && (
+    <div className="mx-4 mt-3 flex items-center gap-3 rounded-md border border-dashed border-line-strong p-3 text-sm">
+      <Users className="size-5 shrink-0 text-muted" aria-hidden />
+      <span className="flex-1 text-muted">Invite friends to start splitting.</span>
+      <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
+        Invite
+      </button>
+    </div>
+  );
+
+  // A quiet sign-off rather than body text: the हिसाब mark between two hairlines, then one small line.
+  const signature = settled && (
+    <footer className="px-6 pt-12 pb-2 text-center">
+      <div className="flex items-center justify-center gap-3 text-gold-ink" aria-hidden>
+        <span className="h-px w-10 bg-line-strong/40" />
+        <HisaabMark className="h-4" />
+        <span className="h-px w-10 bg-line-strong/40" />
+      </div>
+      <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-muted">
+        Synced to your account and shared with your group. Free, no paywall.
+      </p>
+    </footer>
+  );
+
+  const sheets = (
+    <>
+      <GroupFormSheet mode="create" open={sheet === 'newGroup'} onClose={close} initialName={newGroupName} />
+      <ProfileSheet open={sheet === 'profile'} onClose={close} />
+      <JoinSheet />
+
+      {view && (
+        <>
+          <ExpenseForm
+            open={sheet === 'expense'}
+            onClose={close}
+            view={view}
+            onManageMembers={() => setSheet('members')}
+          />
+          <MembersSheet open={sheet === 'members'} onClose={close} view={view} />
+          {view.isHost && (
+            <GroupFormSheet mode="rename" open={sheet === 'renameGroup'} onClose={close} group={view.group} />
+          )}
+
+          <Sheet open={sheet === 'groupOptions'} onClose={close} title={view.group.name}>
+            <div className="-mx-2 flex flex-col">
+              {view.isHost && (
+                <OptionRow
+                  icon={<Pencil className="size-5" />}
+                  label="Rename group"
+                  onClick={() => setSheet('renameGroup')}
+                />
+              )}
+              <OptionRow
+                icon={<Users className="size-5" />}
+                label="Members & invites"
+                onClick={() => setSheet('members')}
+              />
+              {view.isHost && (
+                <OptionRow
+                  icon={<Trash2 className="size-5" />}
+                  label={deleting ? 'Deleting…' : 'Delete group'}
+                  danger
+                  onClick={() => !deleting && setSheet('deleteGroup')}
+                />
+              )}
+            </div>
+            {!view.isHost && (
+              <p className="mt-3 px-1 text-xs text-muted">
+                Only the host, {view.fullNameOf(view.group.hostMemberId)}, can rename or delete this group.
+              </p>
+            )}
+          </Sheet>
+
+          <ConfirmDialog
+            open={sheet === 'deleteGroup'}
+            title={`Delete "${view.group.name}"?`}
+            message={
+              <>
+                This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
+                <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
+                undone. Tip: download a backup from your account first.
+              </>
+            }
+            confirmLabel="Delete group"
+            onConfirm={removeGroup}
+            onCancel={() => setSheet('groupOptions')}
+          />
+        </>
+      )}
+    </>
+  );
+
+  // ---- Desktop (lg and up): rail · centre · panel ----
+  if (desktop) {
+    // Keep the panel column while groups load, so the centre doesn't change width when they arrive.
+    const withPanel = !groupsLoaded || view !== null;
+    const count = view?.entries.length ?? 0;
+    return (
+      <AvatarContext.Provider value={avatarInfo}>
+        <DesktopFrame withPanel={withPanel}>
+          <Rail
+            activeId={view?.group.id ?? null}
+            loading={!groupsLoaded}
+            onNewGroup={() => openNewGroup()}
+            onProfile={() => setSheet('profile')}
+          />
+
+          <main className="min-w-0">
+            <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
+              <OfflineBanner />
+              <MigrateBanner />
+
+              {!groupsLoaded ? (
+                <>
+                  {loadingGroups}
+                  <DesktopCentreSkeleton />
+                </>
+              ) : view ? (
+                <>
+                  <div className="mt-3">{groupHeader}</div>
+                  {nudge}
+                  {/* Balances live in the right panel, so History needs no tab here */}
+                  {!entriesReady ? (
+                    <>
+                      {loadingEntries}
+                      <HistoryHeadingSkeleton />
+                      <HistorySkeleton />
+                    </>
+                  ) : (
+                    <section aria-labelledby="history-heading" className="mt-8">
+                      <div className="mx-4 mb-3 flex items-baseline justify-between">
+                        <h3 id="history-heading" className="font-display text-lg font-medium">
+                          History
+                        </h3>
+                        {count > 0 && (
+                          <span className="text-xs text-muted">
+                            {count} {count === 1 ? 'entry' : 'entries'}
+                          </span>
+                        )}
+                      </div>
+                      <HistoryList view={view} />
+                    </section>
+                  )}
+                </>
+              ) : (
+                <Welcome onCreate={openNewGroup} />
+              )}
+
+              {signature}
+            </div>
+          </main>
+
+          {view ? (
+            <SidePanel view={view} loading={!entriesReady} onAddExpense={() => setSheet('expense')} />
+          ) : (
+            withPanel && <SidePanelSkeleton />
+          )}
+        </DesktopFrame>
+        {sheets}
+      </AvatarContext.Provider>
+    );
+  }
+
+  // ---- Phone and tablet: one column, Balances/History tabs, floating Add expense ----
   return (
     <AvatarContext.Provider value={avatarInfo}>
-      <div className="min-h-dvh pb-32">
+      {/* Bottom padding clears the floating button (and the home indicator), so the last row is never covered */}
+      <div className="min-h-dvh pb-[calc(8rem+env(safe-area-inset-bottom))]">
         <Header onProfile={() => setSheet('profile')} />
 
         <main className="mx-auto max-w-xl">
@@ -119,33 +338,21 @@ function Home() {
           <MigrateBanner />
 
           {!groupsLoaded ? (
-            <p className="px-6 pt-16 text-center text-sm text-muted" role="status">
-              Loading your groups…
-            </p>
+            <>
+              {loadingGroups}
+              <PhoneHomeSkeleton />
+            </>
           ) : view ? (
             <>
               <GroupSelector activeId={view.group.id} onNewGroup={() => openNewGroup()} />
-              <GroupHeader
-                view={view}
-                onMembers={() => setSheet('members')}
-                onCopySummary={copySummary}
-                onOptions={() => setSheet('groupOptions')}
-              />
+              {groupHeader}
+              {nudge}
 
-              {/* Nudge to invite friends: a group with only you can't split anything */}
-              {view.activeMembers.length === 1 && (
-                <div className="mx-4 mt-3 flex items-center gap-3 rounded-2xl border border-dashed border-line p-3 text-sm">
-                  <span className="text-xl" aria-hidden>
-                    👥
-                  </span>
-                  <span className="flex-1 text-muted">Invite friends to start splitting.</span>
-                  <button type="button" className={btn.smallAccent} onClick={() => setSheet('members')}>
-                    Invite
-                  </button>
-                </div>
-              )}
-
-              <div role="tablist" aria-label="Group sections" className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-2xl bg-surface-2 p-1">
+              <div
+                role="tablist"
+                aria-label="Group sections"
+                className="mx-4 mt-5 mb-4 grid grid-cols-2 rounded-md bg-surface-2 p-1"
+              >
                 {(['balances', 'history'] as const).map((t) => (
                   <button
                     key={t}
@@ -154,13 +361,16 @@ function Home() {
                     aria-selected={tab === t}
                     onClick={() => setTab(t)}
                     className={cx(
-                      'h-10 rounded-xl text-sm font-semibold transition',
-                      tab === t ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink',
+                      'h-10 rounded-sm text-sm font-semibold transition active:scale-[.98]',
+                      tab === t ? 'bg-surface text-ink ring-1 ring-line' : 'text-muted hover:text-ink',
                     )}
                   >
                     {t === 'balances' ? 'Balances' : 'History'}
                     {t === 'history' && view.entries.length > 0 && (
-                      <span className="ml-1.5 text-xs font-normal text-muted" aria-label={`(${view.entries.length} entries)`}>
+                      <span
+                        className="ml-1.5 text-xs font-normal text-muted"
+                        aria-label={`(${view.entries.length} entries)`}
+                      >
                         {view.entries.length}
                       </span>
                     )}
@@ -168,7 +378,12 @@ function Home() {
                 ))}
               </div>
 
-              {tab === 'balances' ? (
+              {!entriesReady ? (
+                <>
+                  {loadingEntries}
+                  {tab === 'balances' ? <BalancesSkeleton /> : <HistorySkeleton />}
+                </>
+              ) : tab === 'balances' ? (
                 <BalancesList view={view} onAddExpense={() => setSheet('expense')} />
               ) : (
                 <HistoryList view={view} />
@@ -178,83 +393,50 @@ function Home() {
             <Welcome onCreate={openNewGroup} />
           )}
 
-          <p className="px-6 pt-10 text-center text-xs text-muted/80">
-            Synced to your account and shared with your group. Free, no paywall.
-          </p>
+          {signature}
         </main>
 
         {/* Floating "Add expense", the most common action, within thumb reach */}
         {view && (
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
             <div className="mx-auto flex max-w-xl justify-end px-5">
-              <button
+              {/* Grows into the Add expense sheet (layoutId). transition-[scale]: CSS mustn't also animate the transform motion drives. */}
+              <m.button
                 type="button"
+                layoutId={ADD_EXPENSE_MORPH}
                 onClick={() => setSheet('expense')}
-                className="pointer-events-auto inline-flex h-14 items-center gap-2 rounded-full bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-xl shadow-black/30 transition active:scale-95"
+                style={{ borderRadius: 16 }}
+                className="pointer-events-auto inline-flex h-14 items-center gap-2 bg-accent pr-6 pl-5 font-semibold text-accent-ink shadow-float transition-[scale] active:scale-95"
               >
-                <Plus className="size-6" strokeWidth={2.5} /> Add expense
-              </button>
+                {/* layout: motion keeps the label its normal size while the button's box morphs */}
+                <m.span layout className="inline-flex items-center gap-2">
+                  <Plus className="size-6" strokeWidth={2.5} /> Add expense
+                </m.span>
+              </m.button>
             </div>
           </div>
         )}
-
-        {/* ---- Sheets ---- */}
-        <GroupFormSheet mode="create" open={sheet === 'newGroup'} onClose={close} initialName={newGroupName} />
-        <ProfileSheet open={sheet === 'profile'} onClose={close} />
-        <JoinSheet />
-
-        {view && (
-          <>
-            <ExpenseForm
-              open={sheet === 'expense'}
-              onClose={close}
-              view={view}
-              onManageMembers={() => setSheet('members')}
-            />
-            <MembersSheet open={sheet === 'members'} onClose={close} view={view} />
-            {view.isHost && <GroupFormSheet mode="rename" open={sheet === 'renameGroup'} onClose={close} group={view.group} />}
-
-            <Sheet open={sheet === 'groupOptions'} onClose={close} title={view.group.name}>
-              <div className="-mx-2 flex flex-col">
-                {view.isHost && (
-                  <OptionRow icon={<Pencil className="size-5" />} label="Rename group" onClick={() => setSheet('renameGroup')} />
-                )}
-                <OptionRow icon={<Users className="size-5" />} label="Members & invites" onClick={() => setSheet('members')} />
-                {view.isHost && (
-                  <OptionRow
-                    icon={<Trash2 className="size-5" />}
-                    label={deleting ? 'Deleting…' : 'Delete group'}
-                    danger
-                    onClick={() => !deleting && setSheet('deleteGroup')}
-                  />
-                )}
-              </div>
-              {!view.isHost && (
-                <p className="mt-3 px-1 text-xs text-muted">
-                  Only the host, {view.fullNameOf(view.group.hostMemberId)}, can rename or delete this group.
-                </p>
-              )}
-            </Sheet>
-
-            <ConfirmDialog
-              open={sheet === 'deleteGroup'}
-              title={`Delete "${view.group.name}"?`}
-              message={
-                <>
-                  This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
-                  <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
-                  undone. Tip: download a backup from your account first.
-                </>
-              }
-              confirmLabel="Delete group"
-              onConfirm={removeGroup}
-              onCancel={() => setSheet('groupOptions')}
-            />
-          </>
-        )}
       </div>
+      {sheets}
     </AvatarContext.Provider>
   );
+}
+
+/**
+ * Whether the active group's expenses have arrived. Until the first answer the
+ * store has no list for the group at all (an empty list means "no expenses"),
+ * so this only reads what's there. If nothing comes within 5s (a failed
+ * listener drops the list), show the group as it is rather than wait forever.
+ */
+function useEntriesReady(groupId: string | null): boolean {
+  const arrived = useCloud((s) => groupId === null || s.entries[groupId] !== undefined);
+  const [gaveUpOn, setGaveUpOn] = useState<string | null>(null);
+  useEffect(() => {
+    if (arrived || groupId === null) return;
+    const t = setTimeout(() => setGaveUpOn(groupId), 5000);
+    return () => clearTimeout(t);
+  }, [arrived, groupId]);
+  return arrived || gaveUpOn === groupId;
 }
 
 function OptionRow({
@@ -273,7 +455,7 @@ function OptionRow({
       type="button"
       onClick={onClick}
       className={cx(
-        'flex h-14 items-center gap-4 rounded-2xl px-3 text-left font-medium transition hover:bg-surface-2',
+        'flex h-14 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2 active:scale-[.98]',
         danger ? 'text-danger' : 'text-ink',
       )}
     >
@@ -292,9 +474,9 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
         alt=""
         width={88}
         height={88}
-        className="mx-auto size-22 rounded-[26px] shadow-2xl shadow-brand/40"
+        className="app-icon mx-auto size-22"
       />
-      <h2 className="mt-6 text-2xl font-bold tracking-tight">Welcome to Hisaab</h2>
+      <h2 className="mt-6 font-display text-xl font-medium">Welcome to Hisaab</h2>
       <p className="mx-auto mt-2 max-w-xs text-muted">
         Track shared expenses with flatmates, trips and office lunches. Everyone in a group adds expenses from their own
         phone.
@@ -306,9 +488,10 @@ function Welcome({ onCreate }: { onCreate: (preset?: string) => void }) {
 
       <p className="mt-8 mb-3 text-xs font-semibold uppercase tracking-wider text-muted">Or start with</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {['🏠 PG', '🏖️ Goa trip', '🍱 Office lunch'].map((s) => (
-          <button key={s} type="button" className={chip(false)} onClick={() => onCreate(s)}>
-            {s}
+        {GROUP_PRESETS.slice(0, 3).map((s) => (
+          <button key={s.label} type="button" className={chip(false)} onClick={() => onCreate(s.label)}>
+            <ExpenseIcon icon={s.icon} className="size-4" />
+            {s.label}
           </button>
         ))}
       </div>

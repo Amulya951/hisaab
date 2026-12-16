@@ -69,15 +69,16 @@ export function VerifyEmailScreen() {
 
   return (
     <AuthLayout subtitle="One last step">
-      <div className="rounded-3xl border border-line bg-surface p-5 text-center">
+      {/* Its own card on phones; on wider screens the layout already provides one */}
+      <div className="rounded-lg border border-line bg-surface p-5 text-center sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0">
         <MailCheck className="mx-auto size-10 text-pos" aria-hidden />
-        <h2 className="mt-3 text-lg font-semibold">Check your email</h2>
+        <h2 className="mt-3 font-display text-lg font-medium">Check your email</h2>
         <p className="mt-2 text-sm text-muted">
           We sent a link to <strong className="break-all text-ink">{email}</strong>. Open it to confirm it's you, then
           come back here.
         </p>
         {usingEmulators && (
-          <p className="mt-3 rounded-2xl bg-surface-2 p-3 text-left text-xs text-muted">
+          <p className="mt-3 rounded-md bg-surface-2 p-3 text-left text-xs text-muted">
             Local test mode: no real email is sent. Open{' '}
             <a
               className="text-ink underline"

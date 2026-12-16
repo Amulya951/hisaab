@@ -1,10 +1,18 @@
 /// <reference types="vitest/config" />
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
+  resolve: {
+    alias: [
+      // Firestore's 260 kB regex engine, used only by pipeline queries Hisaab never runs:
+      // a small stand-in on the browser's RegExp (see the file; tests/re2js-shim.test.ts).
+      { find: /^re2js$/, replacement: fileURLToPath(new URL('./src/vendor/re2js-lite.ts', import.meta.url)) },
+    ],
+  },
   plugins: [
     react(),
     tailwindcss(),
@@ -22,8 +30,9 @@ export default defineConfig({
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
-        theme_color: '#06110d',
-        background_color: '#06110d',
+        // Light --bg from src/index.css (a unit test keeps these in step).
+        theme_color: '#fbf8f1',
+        background_color: '#fbf8f1',
         categories: ['finance', 'utilities'],
         // All generated from the user-supplied public/icon.png (npm run icons).
         icons: [
@@ -38,14 +47,15 @@ export default defineConfig({
       workbox: {
         // Precache the whole app shell, so it opens with no network at all.
         // Data lives in localStorage, so offline is the normal state.
-        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,ico,webmanifest,woff2}'],
         navigateFallback: '/index.html',
       },
     }),
   ],
   test: {
     // lib/ is pure functions only, so no DOM environment is needed.
+    // tests/ holds checks on project files (e.g. colours stay in index.css).
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'tests/**/*.test.ts'],
   },
 });
