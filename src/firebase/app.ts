@@ -1,5 +1,11 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { connectAuthEmulator, getAuth, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  connectAuthEmulator,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  type Auth,
+} from 'firebase/auth';
 import {
   connectFirestoreEmulator,
   initializeFirestore,
@@ -32,7 +38,12 @@ export const isConfigured = Boolean(config.apiKey && config.projectId);
 
 function init(): { app: FirebaseApp; auth: Auth; db: Firestore } {
   const app = initializeApp(config);
-  const auth = getAuth(app);
+  // Email + password only, so Auth is set up without the popup/redirect
+  // machinery getAuth() adds (Google's gapi script and a hidden iframe, which
+  // phones and Safari otherwise load at start-up): less to download, and the
+  // Content-Security-Policy needn't allow either. Sessions are kept where
+  // getAuth() keeps them (IndexedDB, else localStorage), so nobody is signed out.
+  const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
   // Offline-first: data is cached in IndexedDB, the app opens with no network,
   // and writes made offline are queued and uploaded when back online.
   const db = initializeFirestore(app, {

@@ -46,6 +46,11 @@ describe('Content-Security-Policy', () => {
     expect(sources('style-src')).toEqual(["'self'", "'unsafe-inline'"]);
   });
 
+  it('allows no Google sign-in popup machinery (email + password only, see firebase/app.ts)', () => {
+    expect(csp).not.toContain('apis.google.com');
+    expect(csp).not.toContain('firebaseapp.com');
+  });
+
   it('keeps the essential protections', () => {
     expect(sources('default-src')).toEqual(["'self'"]);
     expect(sources('object-src')).toEqual(["'none'"]);
