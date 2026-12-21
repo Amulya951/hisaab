@@ -20,7 +20,7 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
     setSettleOpen(true);
   };
 
-  if (view.entries.length === 0) {
+  if (view.entryCount === 0) {
     return (
       <EmptyState
         icon={ReceiptText}

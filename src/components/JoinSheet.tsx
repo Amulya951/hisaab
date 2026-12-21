@@ -25,7 +25,7 @@ export function JoinSheet() {
 
 type State =
   | { kind: 'loading' }
-  | { kind: 'invalid' }
+  | { kind: 'invalid'; expired: boolean }
   | { kind: 'error'; message: string }
   | { kind: 'ready'; invite: InvitePreview; already: boolean };
 
@@ -42,7 +42,7 @@ function JoinBody({ token }: { token: string }) {
     previewInvite(token)
       .then((invite) => {
         if (!alive) return;
-        if (!invite) return setState({ kind: 'invalid' });
+        if (!invite || invite === 'expired') return setState({ kind: 'invalid', expired: invite === 'expired' });
         const already = useCloud.getState().groups.some((g) => g.id === invite.groupId);
         setState({ kind: 'ready', invite, already });
       })
@@ -70,7 +70,7 @@ function JoinBody({ token }: { token: string }) {
       const code = (err as { code?: string })?.code;
       setJoinError(
         code === 'permission-denied'
-          ? 'This link can’t be used anymore. It may have been used already or reset by the host. Ask them for a new one.'
+          ? 'This link can’t be used anymore. It may have expired, been used already or been reset by the host. Ask them for a new one.'
           : writeErrorMessage(err),
       );
     } finally {
@@ -86,7 +86,9 @@ function JoinBody({ token }: { token: string }) {
     return (
       <div className="space-y-4 text-center">
         <p className="text-muted">
-          This invite link doesn't work anymore. The host may have reset it. Ask them to send you a new one.
+          {state.expired
+            ? 'This invite link has expired. Group links work for 30 days. Ask someone in the group for a new one.'
+            : "This invite link doesn't work anymore. The host may have reset it. Ask them to send you a new one."}
         </p>
         <button type="button" className={cx(btn.secondary, 'w-full')} onClick={done}>
           OK

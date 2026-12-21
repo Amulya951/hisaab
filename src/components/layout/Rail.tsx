@@ -1,6 +1,9 @@
 import { Plus } from 'lucide-react';
 import { useCloud } from '../../store/useCloud';
 import { usePrefs } from '../../store/usePrefs';
+import { formatINR } from '../../lib/money';
+import { myMemberId } from '../../lib/permissions';
+import type { Group } from '../../types';
 import { Avatar } from '../ui/Avatar';
 import { Skeleton } from '../ui/Skeleton';
 import { cx } from '../ui/styles';
@@ -65,8 +68,9 @@ export function Rail({ activeId, loading, onNewGroup, onProfile }: Props) {
                     )}
                   >
                     <span className={cx('truncate text-sm', active ? 'font-semibold' : 'font-medium')}>{g.name}</span>
-                    <span className="text-xs text-muted">
+                    <span className="truncate text-xs text-muted">
                       {people} {people === 1 ? 'person' : 'people'}
+                      <MyBalance group={g} uid={user?.uid ?? null} />
                     </span>
                   </button>
                 </li>
@@ -107,6 +111,29 @@ export function Rail({ activeId, loading, onNewGroup, onProfile }: Props) {
         )}
       </div>
     </header>
+  );
+}
+
+/**
+ * My position in a group, from its running totals (no history needed, so it
+ * costs nothing beyond the group's one document). Groups that don't have
+ * running totals yet show nothing until they're opened once.
+ */
+function MyBalance({ group, uid }: { group: Group; uid: string | null }) {
+  const me = myMemberId(group, uid);
+  if (!group.balances || !me) return null;
+  const b = group.balances[me] ?? 0;
+  return (
+    <>
+      {' · '}
+      {b === 0 ? (
+        'settled'
+      ) : (
+        <span className={cx('tabular-nums', b > 0 ? 'text-pos' : 'text-neg')}>
+          {b > 0 ? `owed ${formatINR(b)}` : `you owe ${formatINR(-b)}`}
+        </span>
+      )}
+    </>
   );
 }
 

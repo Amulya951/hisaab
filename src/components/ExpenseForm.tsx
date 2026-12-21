@@ -3,7 +3,8 @@ import { Check } from 'lucide-react';
 import type { Expense, Paise, SplitMode } from '../types';
 import { formatINR, paiseToInput, parseRupees } from '../lib/money';
 import { checkExactSplit, splitEqually, withoutZeroShares } from '../lib/split';
-import { addExpense, updateExpense } from '../firebase/actions';
+import { addExpense, tryWrite, updateExpense, writeKeys } from '../firebase/actions';
+import { useDraftId, useWritePending } from '../firebase/guard';
 import type { GroupView } from '../store/useGroupView';
 import { Sheet } from './ui/Sheet';
 import { ExpenseIcon } from './ui/icons';
@@ -32,6 +33,9 @@ interface Props {
  * The same form edits an existing expense (whoever added it, or the host).
  */
 export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: Props) {
+  // One draft per opening of the form: saving it twice (a double tap) adds one expense.
+  const draftId = useDraftId(open);
+  const pending = useWritePending(editing ? writeKeys.editEntry(editing) : writeKeys.newEntry(draftId));
   return (
     <Sheet
       open={open}
@@ -40,12 +44,18 @@ export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: P
       // A new expense grows out of the "Add expense" button; editing slides up like other sheets.
       layoutId={editing ? undefined : ADD_EXPENSE_MORPH}
       footer={
-        <button type="submit" form="expense-form" className={`${btn.primary} w-full`}>
+        <button type="submit" form="expense-form" className={`${btn.primary} w-full`} disabled={pending}>
           {editing ? 'Save changes' : 'Save expense'}
         </button>
       }
     >
-      <ExpenseFormBody view={view} editing={editing ?? null} onDone={onClose} onManageMembers={onManageMembers} />
+      <ExpenseFormBody
+        view={view}
+        editing={editing ?? null}
+        draftId={draftId}
+        onDone={onClose}
+        onManageMembers={onManageMembers}
+      />
     </Sheet>
   );
 }
@@ -53,11 +63,13 @@ export function ExpenseForm({ open, onClose, view, editing, onManageMembers }: P
 function ExpenseFormBody({
   view,
   editing,
+  draftId,
   onDone,
   onManageMembers,
 }: {
   view: GroupView;
   editing: Expense | null;
+  draftId: string;
   onDone: () => void;
   onManageMembers?: () => void;
 }) {
@@ -144,13 +156,11 @@ function ExpenseFormBody({
     }
     const desc = description.trim() || 'Untitled expense';
     const input = { description: desc, amount, paidBy, splitMode: mode, shares };
-    if (editing) {
-      updateExpense(view.group, editing, input);
-      toast(`Saved "${desc}"`);
-    } else {
-      addExpense(view.group, input);
-      toast(`Added "${desc}" · ${formatINR(amount)}`);
-    }
+    const sent = tryWrite(() =>
+      editing ? updateExpense(view.group, editing, input) : addExpense(view.group, input, draftId),
+    );
+    if (sent === null) return; // not sent (too fast): keep the form and what was typed
+    if (sent) toast(editing ? `Saved "${desc}"` : `Added "${desc}" · ${formatINR(amount)}`);
     onDone();
   };
 

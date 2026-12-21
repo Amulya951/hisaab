@@ -56,7 +56,7 @@ This copy is connected to the Firebase project in [`src/firebase/config.ts`](src
 > Those config values identify the project and are shipped to every visitor's browser; for Firebase that's normal and not a secret.
 > What protects your data is [`firestore.rules`](firestore.rules) plus email verification. Real secrets never go in this repo (`.env*` files are git-ignored).
 
-**After changing `firestore.rules`**, deploy them: `npx firebase-tools deploy --only firestore`. (`.firebaserc` points at the project.)
+**After changing `firestore.rules`**, deploy them: `npx firebase-tools deploy --only firestore`. (`.firebaserc` points at the project.) When a release changes both the rules and the app, deploy the **rules first**, then the site: the rules accept what both the old and the new app send.
 
 ### Running your own copy (one time, free, about 10 minutes)
 
@@ -67,6 +67,7 @@ This copy is connected to the Firebase project in [`src/firebase/config.ts`](src
 4. **Install the security rules:** paste [`firestore.rules`](firestore.rules) into the **Rules** tab and **Publish**, or run `npx firebase-tools deploy --only firestore --project <your-project-id>`. **Don't skip this.**
 5. **Register a web app:** **Project settings (⚙) → Your apps → Web `</>`**. Put its `apiKey`, `authDomain`, `projectId` and `appId` into `src/firebase/config.ts`, and your project id into `.firebaserc`.
    *(Or leave the file alone and set `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` and `VITE_FIREBASE_APP_ID` in Vercel's environment variables. They take precedence.)*
+6. **Optional, against scripted abuse: App Check.** Create a reCAPTCHA v3 key for your domain, register the web app under **Build → App Check** with it, and set `VITE_RECAPTCHA_SITE_KEY` in Vercel. Watch the App Check metrics for a few days, then turn on enforcement for Firestore and Authentication. Without the key, none of this code is even downloaded.
 
 **What the free plan covers:** Firestore allows 50,000 reads and 20,000 writes per day and 1 GiB of storage, which is far more than a few groups of friends use. Profile photos are resized on the phone to a small JPEG (about 15 KB) and stored in Firestore. Firebase Storage would need the paid plan.
 
@@ -89,6 +90,7 @@ With `dev:emu`, nothing touches the real project and no real emails are sent; th
 | `npm test` | Vitest unit tests (money, splits, balances, settle-up, permissions, invites, migration) |
 | `npm run test:rules` | Security-rules tests against the Firestore emulator (needs Java 21+) |
 | `npm run icons` | Regenerate favicon/PWA icons from `public/icon.png` |
+| `npm run og-card` | Regenerate `public/og-card.png` (the link-preview picture) from `scripts/og-card.svg` |
 
 ## Security
 
@@ -98,13 +100,16 @@ With `dev:emu`, nothing touches the real project and no real emails are sent; th
 - **Groups are private.** Only accounts in a group can read it. Nobody can add *someone else's* account to a group; you can only add your own, by opening an invite.
 - **Expenses are signed.** Every expense records the account that added it, and the server checks that it really is that account. Only that person, or the host, can edit or delete it.
   - Deleted expenses are kept as hidden records, so nothing silently disappears.
+- **The money always adds up.** The server checks that an expense's shares are whole paise that add up exactly to it, and that the group's running balances add up to zero and change only together with the expense or payment that moves them. Two phones changing the same entry at the same moment can't both apply their change. Times are the server's, not the phone's.
+- **No flooding.** The app sends a change only once however often a button is tapped, and at most 20 changes a minute per tab.
 - **Invite links** carry a 144-bit random token, so they can't be guessed.
   - Personal links work once, and only for the spot they were made for.
   - Only the host can make personal links or reset the group link.
+  - Group links stop working after 30 days; the host can make a new one at any time.
 - **Shared devices.** Signing out also wipes this device's offline copy of your groups. Changing your password signs out your other devices.
 - **Profiles.** Friends in your groups can see your name and photo. Your email is never shown to them.
-- **Browser protections.** The site can't be shown inside another website's frame (this stops click-jacking tricks), browsers may not guess file types, and other sites only ever see the site's address, never a full link, so an invite token can't leak. HTTPS is always on. All set in [`vercel.json`](vercel.json).
-- **Tested.** All of the above is enforced by [`firestore.rules`](firestore.rules) and covered by 34 rules tests (`npm run test:rules`). Hiding a button in the app is never the only protection.
+- **Browser protections.** A Content-Security-Policy lets the page run only its own scripts and talk only to Firebase, so injected code has nowhere to go. The site can't be shown inside another website's frame (this stops click-jacking tricks), browsers may not guess file types, and other sites only ever see the site's address, never a full link, so an invite token can't leak. HTTPS is always on. All set in [`vercel.json`](vercel.json).
+- **Tested.** All of the above is enforced by [`firestore.rules`](firestore.rules) and covered by 63 rules tests (`npm run test:rules`). Hiding a button in the app is never the only protection.
 
 ## Install on your phone (PWA)
 
@@ -142,8 +147,10 @@ Each step clears at least one person, so there are at most *n − 1* transfers. 
 firestore.rules            ← who can read/write what (the security model)
 rules-tests/               ← tests for the rules, run against the emulator
 tests/                     ← checks on project files: colour contrast, theme colours, no emoji, the re2js stand-in
-vercel.json                ← hosting: caching and the browser security headers
+vercel.json                ← hosting: caching and the browser security headers (incl. the CSP)
 public/icon.png            ← your logo (source of truth); icons/ are generated from it
+public/robots.txt, sitemap.xml, og-card.png   ← for search engines and link previews
+scripts/                   ← icon and link-preview generators (og-card.svg is the preview's artwork)
 src/
   index.css                design tokens: colours (light + dark), type, spacing, keyframes
   firebase/
@@ -152,14 +159,17 @@ src/
     auth.ts                sign up / in / out, verification, password reset + change
     sync.ts                live listeners → store/useCloud.ts
     actions.ts             every write (groups, people, expenses, invites, profile, migration)
+    guard.ts               sends each change once, at most 20 a minute per tab
     convert.ts             Firestore ⇄ app types
   lib/                     pure functions + Vitest tests
-    money, moneyFlow, split, balances, settle, summary, permissions, invite, migrate, backup, upi, categories, stats
+    money, moneyFlow, split, balances, ledger, settle, summary, permissions, invite, migrate, backup, upi,
+    categories, stats, rateLimit, errors
   store/
     useCloud.ts            live mirror of your Firestore data
     usePrefs.ts            per-device settings (theme, active group, pending invite)
     useGroupView.ts        derived data for the active group (balances, "You", permissions…)
-  components/              screens and sheets: AuthScreen, VerifyEmailScreen, ProfileSheet, JoinSheet,
+  components/              screens and sheets: LandingSection (signed-out home), AuthCard, PrivacyTerms,
+                           AuthScreen, VerifyEmailScreen, ProfileSheet, JoinSheet,
                            MembersSheet, ExpenseForm, BalancesList, HistoryList, SettleUpSheet, …
     layout/                desktop only: DesktopFrame (the grid), Rail (groups), SidePanel (actions)
     ui/                    shared building blocks: Sheet, ConfirmDialog, Avatar, Money, Stamp, Toast, icons, styles

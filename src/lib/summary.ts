@@ -1,10 +1,11 @@
-import type { Entry, Group, Paise, Transfer } from '../types';
+import type { Group, Paise, Transfer } from '../types';
 import { formatINR } from './money';
-import { totalSpent } from './balances';
 
 export interface SummaryInput {
   group: Group;
-  entries: readonly Entry[];
+  /** Whole-group totals (the group's running totals), not just the loaded page of history. */
+  totalSpent: Paise;
+  expenseCount: number;
   balances: Record<string, Paise>;
   transfers: readonly Transfer[];
   nameOf: (memberId: string) => string;
@@ -14,11 +15,10 @@ export interface SummaryInput {
  * Plain-text group summary for pasting into WhatsApp.
  * WhatsApp renders *text* as bold and _text_ as italics.
  */
-export function buildSummaryText({ group, entries, balances, transfers, nameOf }: SummaryInput): string {
-  const expenseCount = entries.filter((e) => e.kind === 'expense' && !e.deleted).length;
+export function buildSummaryText({ group, totalSpent, expenseCount, balances, transfers, nameOf }: SummaryInput): string {
   const lines: string[] = [
     `*${group.name}* · Hisaab`,
-    `Total spent: ${formatINR(totalSpent(entries))} (${expenseCount} ${expenseCount === 1 ? 'expense' : 'expenses'})`,
+    `Total spent: ${formatINR(totalSpent)} (${expenseCount} ${expenseCount === 1 ? 'expense' : 'expenses'})`,
     '',
   ];
 

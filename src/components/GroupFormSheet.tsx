@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { createGroup, renameGroup } from '../firebase/actions';
+import { createGroup, renameGroup, tryWrite, writeKeys } from '../firebase/actions';
+import { useDraftId, useWritePending } from '../firebase/guard';
 import { usePrefs } from '../store/usePrefs';
 import type { Group } from '../types';
 import { Sheet } from './ui/Sheet';
@@ -15,23 +16,26 @@ type Props =
 
 /** Create a group (optionally with friends in one go) or rename an existing one (host only). */
 export function GroupFormSheet(props: Props) {
+  // One draft per opening: creating it twice (a double tap) creates one group.
+  const draftId = useDraftId(props.open);
+  const pending = useWritePending(props.mode === 'create' ? writeKeys.newGroup(draftId) : null);
   return (
     <Sheet
       open={props.open}
       onClose={props.onClose}
       title={props.mode === 'create' ? 'New group' : 'Rename group'}
       footer={
-        <button type="submit" form="group-form" className={`${btn.primary} w-full`}>
+        <button type="submit" form="group-form" className={`${btn.primary} w-full`} disabled={pending}>
           {props.mode === 'create' ? 'Create group' : 'Save'}
         </button>
       }
     >
-      <GroupForm {...props} />
+      <GroupForm {...props} draftId={draftId} />
     </Sheet>
   );
 }
 
-function GroupForm(props: Props) {
+function GroupForm(props: Props & { draftId: string }) {
   const setActiveGroup = usePrefs((s) => s.setActiveGroup);
   const [name, setName] = useState(props.mode === 'create' ? (props.initialName ?? '') : props.group.name);
   const [friends, setFriends] = useState('');
@@ -46,10 +50,12 @@ function GroupForm(props: Props) {
     if (props.mode === 'create') {
       // "Rahul, Priya and Amit" → ["Rahul", "Priya", "Amit"]
       const names = friends.split(/,|\band\b|\n/i).map((s) => s.trim()).filter(Boolean);
-      setActiveGroup(createGroup(name, names));
+      const id = tryWrite(() => createGroup(name, names, props.draftId));
+      if (id === null) return; // not sent (too fast, or a repeat): keep the form
+      setActiveGroup(id);
       toast(`Created "${name.trim()}"`);
     } else {
-      renameGroup(props.group, name);
+      if (tryWrite(() => renameGroup(props.group, name)) === null) return;
     }
     props.onClose();
   };

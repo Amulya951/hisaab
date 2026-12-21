@@ -39,6 +39,19 @@ export interface Group {
   inviteToken: string;
   createdAt: number;
   updatedAt: number;
+  /*
+   * Running totals (lib/ledger.ts), updated together with every entry. Groups
+   * created before they existed don't have them until the app fills them in
+   * once (a "backfill"), so every one is optional.
+   */
+  /** memberId → net paise (positive: is owed money). Always sums to 0. */
+  balances?: Record<string, Paise>;
+  /** Entries (expenses + payments) that haven't been removed. */
+  entryCount?: number;
+  /** Expenses that haven't been removed. */
+  expenseCount?: number;
+  /** Sum of the amounts of those expenses, in paise. */
+  totalSpent?: Paise;
 }
 
 export type SplitMode = 'equal' | 'exact';
@@ -56,6 +69,13 @@ interface EntryMeta {
   deleted?: boolean;
   deletedAt?: number | null;
   deletedBy?: string | null;
+  /**
+   * Edit counter: 0 when saved, +1 with every edit or removal. The rules
+   * accept a change only if it builds on the latest version, so two phones
+   * changing the same entry at once can't both apply. Absent on entries saved
+   * before it existed (counts as 0).
+   */
+  rev?: number;
 }
 
 export interface Expense extends EntryMeta {

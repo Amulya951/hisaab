@@ -66,12 +66,18 @@ export default function App() {
   );
 }
 
-/** Signed out → sign in; email not verified → verify; otherwise the app. */
+/**
+ * Signed out → landing page with sign-in; email not verified → verify;
+ * otherwise the app. A visitor who wasn't signed in here last time sees the
+ * landing page while the session is still being checked (the same element,
+ * so nothing typed is lost when the check confirms they're signed out).
+ */
 function Gate() {
   const status = useCloud((s) => s.status);
+  const newVisitor = usePrefs((s) => !s.signedInHint && s.pendingJoin === null);
   if (!isConfigured) return <SetupNeeded />;
+  if (status === 'signedOut' || (status === 'loading' && newVisitor)) return <AuthScreen />;
   if (status === 'loading') return <Splash />;
-  if (status === 'signedOut') return <AuthScreen />;
   if (status === 'unverified') return <VerifyEmailScreen />;
   return <Home />;
 }
@@ -92,6 +98,9 @@ function Home() {
   const view = useActiveGroupView();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const entriesReady = useEntriesReady(view?.group.id ?? null);
+  // Balances and the group card need only the group document when it carries running totals
+  // (one read); History waits for the entries themselves.
+  const balancesReady = entriesReady || (view?.ledgerReady ?? false);
   // Everything on screen is real data (so the footer can appear without being pushed down later).
   const settled = groupsLoaded && entriesReady;
 
@@ -158,7 +167,7 @@ function Home() {
       onMembers={() => setSheet('members')}
       onCopySummary={copySummary}
       onOptions={() => setSheet('groupOptions')}
-      loading={!entriesReady}
+      loading={!balancesReady}
     />
   );
 
@@ -242,7 +251,7 @@ function Home() {
             message={
               <>
                 This permanently deletes the group for <strong className="text-ink">everyone</strong>, with all{' '}
-                <strong className="text-ink">{view.entries.length}</strong> of its expenses and payments. This can't be
+                <strong className="text-ink">{view.entryCount}</strong> of its expenses and payments. This can't be
                 undone. Tip: download a backup from your account first.
               </>
             }
@@ -259,7 +268,7 @@ function Home() {
   if (desktop) {
     // Keep the panel column while groups load, so the centre doesn't change width when they arrive.
     const withPanel = !groupsLoaded || view !== null;
-    const count = view?.entries.length ?? 0;
+    const count = view?.entryCount ?? 0;
     return (
       <AvatarContext.Provider value={avatarInfo}>
         <DesktopFrame withPanel={withPanel}>
@@ -316,7 +325,7 @@ function Home() {
           </main>
 
           {view ? (
-            <SidePanel view={view} loading={!entriesReady} onAddExpense={() => setSheet('expense')} />
+            <SidePanel view={view} loading={!balancesReady} onAddExpense={() => setSheet('expense')} />
           ) : (
             withPanel && <SidePanelSkeleton />
           )}
@@ -366,27 +375,34 @@ function Home() {
                     )}
                   >
                     {t === 'balances' ? 'Balances' : 'History'}
-                    {t === 'history' && view.entries.length > 0 && (
+                    {t === 'history' && view.entryCount > 0 && (
                       <span
                         className="ml-1.5 text-xs font-normal text-muted"
-                        aria-label={`(${view.entries.length} entries)`}
+                        aria-label={`(${view.entryCount} entries)`}
                       >
-                        {view.entries.length}
+                        {view.entryCount}
                       </span>
                     )}
                   </button>
                 ))}
               </div>
 
-              {!entriesReady ? (
+              {tab === 'balances' ? (
+                balancesReady ? (
+                  <BalancesList view={view} onAddExpense={() => setSheet('expense')} />
+                ) : (
+                  <>
+                    {loadingEntries}
+                    <BalancesSkeleton />
+                  </>
+                )
+              ) : entriesReady ? (
+                <HistoryList view={view} />
+              ) : (
                 <>
                   {loadingEntries}
-                  {tab === 'balances' ? <BalancesSkeleton /> : <HistorySkeleton />}
+                  <HistorySkeleton />
                 </>
-              ) : tab === 'balances' ? (
-                <BalancesList view={view} onAddExpense={() => setSheet('expense')} />
-              ) : (
-                <HistoryList view={view} />
               )}
             </>
           ) : (

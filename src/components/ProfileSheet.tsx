@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { BadgeCheck, Camera, Download, KeyRound, LogOut, Trash2 } from 'lucide-react';
 import { MIN_PASSWORD, authErrorMessage, changePassword, signOutUser } from '../firebase/auth';
-import { saveProfile } from '../firebase/actions';
+import { exportAllData, saveProfile, tryWrite, writeErrorMessage } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import { createBackup } from '../lib/backup';
 import { photoToDataUrl } from '../utils/image';
@@ -27,6 +27,7 @@ function ProfileBody() {
 
   const [name, setName] = useState(currentName);
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   if (!user) return null;
@@ -36,8 +37,7 @@ function ProfileBody() {
     setPhotoBusy(true);
     try {
       const dataUrl = await photoToDataUrl(file);
-      saveProfile({ name: currentName || name, photo: dataUrl });
-      toast('Photo updated');
+      if (tryWrite(() => saveProfile({ name: currentName || name, photo: dataUrl })) !== null) toast('Photo updated');
     } catch (err) {
       toast((err as Error).message || 'Couldn’t use that photo.');
     } finally {
@@ -49,14 +49,20 @@ function ProfileBody() {
   const saveName = (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return toast('Enter a name.');
-    saveProfile({ name, photo });
-    toast('Name saved');
+    if (tryWrite(() => saveProfile({ name, photo })) !== null) toast('Name saved');
   };
 
-  const backup = () => {
-    const { groups, entries } = useCloud.getState();
-    const all = groups.flatMap((g) => (entries[g.id] ?? []).filter((e) => !e.deleted));
-    downloadText(`hisaab-backup-${new Date().toISOString().slice(0, 10)}.json`, createBackup({ groups, entries: all }));
+  // Every group's full history, read once now (only the open group's is kept on the device).
+  const backup = async () => {
+    setBackupBusy(true);
+    try {
+      const data = await exportAllData();
+      downloadText(`hisaab-backup-${new Date().toISOString().slice(0, 10)}.json`, createBackup(data));
+    } catch (err) {
+      toast(writeErrorMessage(err));
+    } finally {
+      setBackupBusy(false);
+    }
   };
 
   return (
@@ -73,8 +79,7 @@ function ProfileBody() {
               type="button"
               className={btn.small}
               onClick={() => {
-                saveProfile({ name: currentName, photo: null });
-                toast('Photo removed');
+                if (tryWrite(() => saveProfile({ name: currentName, photo: null })) !== null) toast('Photo removed');
               }}
             >
               <Trash2 className="size-4" /> Remove
@@ -128,10 +133,11 @@ function ProfileBody() {
       <div className="-mx-2 flex flex-col border-t border-line pt-3">
         <button
           type="button"
-          className="flex h-12 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2"
-          onClick={backup}
+          className="flex h-12 items-center gap-4 rounded-md px-3 text-left font-medium transition hover:bg-surface-2 disabled:opacity-40"
+          onClick={() => void backup()}
+          disabled={backupBusy}
         >
-          <Download className="size-5 text-muted" /> Download a backup (JSON)
+          <Download className="size-5 text-muted" /> {backupBusy ? 'Preparing backup…' : 'Download a backup (JSON)'}
         </button>
         <button
           type="button"
