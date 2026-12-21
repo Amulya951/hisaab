@@ -54,7 +54,7 @@ export function LandingSection() {
             <h1 id="landing-title" className="mt-3 max-w-[22ch] font-display text-hero font-medium text-balance lg:mt-5">
               Split bills with friends, <span className="text-pos">without the paywall</span>
             </h1>
-            <div className="mt-6 grid gap-x-[clamp(2rem,4vw,6rem)] gap-y-7 lg:mt-8 2xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] 2xl:items-start">
+            <div className="mt-6 grid gap-x-[clamp(2rem,4vw,6rem)] gap-y-7 lg:mt-8 2xl:grid-cols-[minmax(0,1.18fr)_minmax(0,1fr)] 2xl:items-start">
               <p className="max-w-[62ch] text-lead text-muted text-pretty">
                 Hisaab is a shared khata for trips, flatmates and dinners. Note who paid what, see who owes whom, and
                 settle up in as few payments as possible. Free, with no daily limits.
@@ -66,7 +66,7 @@ export function LandingSection() {
                   'Works on any phone or laptop, no app store needed',
                 ].map((t) => (
                   <li key={t} className="flex items-start gap-2.5 2xl:text-lg">
-                    <CircleCheck className="mt-0.5 size-5 shrink-0 text-pos 2xl:mt-1" aria-hidden />
+                    <CircleCheck className="mt-0.5 size-6.5 shrink-0 text-pos 2xl:mt-1" aria-hidden />
                     <span>{t}</span>
                   </li>
                 ))}
