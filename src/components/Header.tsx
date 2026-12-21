@@ -1,6 +1,8 @@
 import { useCloud } from '../store/useCloud';
 import { Avatar } from './ui/Avatar';
 import { ThemeToggle } from './ThemeToggle';
+import { COLUMN_EDGE } from './layout/widths';
+import { cx } from './ui/styles';
 
 /** Phone and tablet header. On desktop the left rail carries the same mark, theme switch and account. */
 export function Header({ onProfile }: { onProfile: () => void }) {
@@ -10,7 +12,7 @@ export function Header({ onProfile }: { onProfile: () => void }) {
 
   return (
     <header className="sticky top-0 z-30 border-b border-line bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-      <div className="mx-auto flex h-14 max-w-xl items-center gap-3 px-4">
+      <div className={cx('flex h-14 items-center gap-3', COLUMN_EDGE)}>
         {/* The user's own icon (public/icons/icon-192.png, generated from public/icon.png) */}
         <img src="/icons/icon-192.png" alt="" width={32} height={32} className="app-icon size-8" />
         <div className="leading-tight">

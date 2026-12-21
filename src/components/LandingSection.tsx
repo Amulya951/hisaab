@@ -10,16 +10,20 @@ import { btn, cx } from './ui/styles';
  * The page a signed-out visitor lands on: what Hisaab is, beside the sign-in
  * card. One column on phones (pitch, then the card), two on wider screens.
  * Written for people and search engines alike: one h1, a section per idea.
+ *
+ * Fluid from a 320px phone to an ultra-wide display: no maximum width, only a
+ * gutter that grows with the screen (px-gutter), with type and columns that
+ * grow too, so the page always fills the window instead of floating in it.
  */
 export function LandingSection() {
   const [legalOpen, setLegalOpen] = useState(false);
 
   return (
     <div className="relative flex min-h-dvh flex-col">
-      {/* Faint ruled paper behind everything on wide screens, as on the sign-in screen */}
+      {/* Faint ruled paper across the page on wide screens, as on the sign-in screen */}
       <div className="ledger-paper pointer-events-none fixed inset-0 hidden lg:block" aria-hidden />
 
-      <header className="relative mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-5 pt-[max(1rem,env(safe-area-inset-top))] sm:px-8">
+      <header className="relative flex w-full items-center justify-between gap-2 px-gutter pt-[max(1rem,env(safe-area-inset-top))] lg:pt-6">
         <a href="/" className="flex items-center gap-3 rounded-md">
           <img src="/icons/icon-192.png" alt="" width={40} height={40} className="app-icon size-10" />
           <span className="inline-flex items-baseline gap-2 font-display text-lg font-medium sm:text-xl">
@@ -38,82 +42,79 @@ export function LandingSection() {
         </div>
       </header>
 
-      <main className="relative mx-auto w-full max-w-6xl flex-1 px-5 sm:px-8">
+      <main className="relative w-full flex-1">
         <section
           aria-labelledby="landing-title"
-          className="grid gap-10 pt-10 pb-12 lg:grid-cols-[minmax(0,1fr)_26rem] lg:items-center lg:gap-16 lg:pt-16 lg:pb-20"
+          className="grid gap-10 px-gutter pt-10 pb-14 lg:min-h-[min(calc(100dvh-5.5rem),52rem)] lg:grid-cols-[minmax(0,1fr)_clamp(24rem,30vw,44rem)] lg:items-center lg:gap-[clamp(3rem,6vw,9rem)] lg:py-12"
         >
           <div>
-            <p className="text-xs font-semibold tracking-wider text-gold-ink uppercase">Free group expense splitter</p>
-            <h1
-              id="landing-title"
-              className="mt-3 font-display text-xl font-medium text-balance sm:text-display"
-            >
+            <p className="text-xs font-semibold tracking-wider text-gold-ink uppercase 2xl:text-sm">
+              Free group expense splitter
+            </p>
+            <h1 id="landing-title" className="mt-3 max-w-[22ch] font-display text-hero font-medium text-balance lg:mt-5">
               Split bills with friends, <span className="text-pos">without the paywall</span>
             </h1>
-            <p className="mt-5 max-w-xl text-base text-muted text-pretty sm:text-lg">
-              Hisaab is a shared khata for trips, flatmates and dinners. Note who paid what, see who owes whom, and
-              settle up in as few payments as possible. Free, with no daily limits.
-            </p>
-            <ul className="mt-6 space-y-2" aria-label="Free and unlimited">
-              {[
-                'Unlimited groups and expenses',
-                'No daily limits, paywall or premium tier',
-                'Works on any phone or laptop, no app store needed',
-              ].map((t) => (
-                <li key={t} className="flex items-start gap-2.5">
-                  <CircleCheck className="mt-0.5 size-5 shrink-0 text-pos" aria-hidden />
-                  <span>{t}</span>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-6 grid gap-x-[clamp(2rem,4vw,6rem)] gap-y-7 lg:mt-8 2xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] 2xl:items-start">
+              <p className="max-w-[62ch] text-lead text-muted text-pretty">
+                Hisaab is a shared khata for trips, flatmates and dinners. Note who paid what, see who owes whom, and
+                settle up in as few payments as possible. Free, with no daily limits.
+              </p>
+              <ul className="space-y-2.5 2xl:pt-1" aria-label="Free and unlimited">
+                {[
+                  'Unlimited groups and expenses',
+                  'No daily limits, paywall or premium tier',
+                  'Works on any phone or laptop, no app store needed',
+                ].map((t) => (
+                  <li key={t} className="flex items-start gap-2.5 2xl:text-lg">
+                    <CircleCheck className="mt-0.5 size-5 shrink-0 text-pos 2xl:mt-1" aria-hidden />
+                    <span>{t}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
 
           <section
             id="get-started"
             aria-label="Sign in or create an account"
-            className="scroll-mt-6 rounded-lg border border-line bg-surface p-5 sm:p-8"
+            className="scroll-mt-6 rounded-lg border border-line bg-surface p-5 sm:p-8 2xl:p-10"
           >
             <AuthCard />
           </section>
         </section>
 
-        <section aria-labelledby="pillars-title" className="border-t border-line py-12 lg:py-16">
-          <h2 id="pillars-title" className="font-display text-lg font-medium sm:text-xl">
+        {/* A full-width band, so the page has no empty edges */}
+        <section aria-labelledby="pillars-title" className="border-y border-line bg-surface-2/60 px-gutter py-[clamp(3rem,6vw,7rem)]">
+          <h2 id="pillars-title" className="max-w-[24ch] font-display text-headline font-medium text-balance">
             Everything a shared khata needs
           </h2>
-          <div className="mt-8 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="mt-[clamp(2rem,4vw,4rem)] grid gap-[clamp(1rem,2vw,2rem)] sm:grid-cols-2 xl:grid-cols-4">
             {PILLARS.map((p) => (
               <Pillar key={p.title} {...p} />
             ))}
           </div>
         </section>
 
-        <section aria-labelledby="how-title" className="border-t border-line py-12 lg:py-16">
-          <h2 id="how-title" className="font-display text-lg font-medium sm:text-xl">
+        <section aria-labelledby="how-title" className="px-gutter py-[clamp(3rem,6vw,7rem)]">
+          <h2 id="how-title" className="font-display text-headline font-medium">
             How it works
           </h2>
-          <ol className="mt-8 grid gap-8 sm:grid-cols-3">
+          <ol className="mt-[clamp(2rem,4vw,4rem)] grid gap-[clamp(1rem,2vw,2rem)] md:grid-cols-3">
             {STEPS.map((s, i) => (
-              <li key={s.title} className="flex gap-4">
-                <span
-                  className="flex size-9 shrink-0 items-center justify-center rounded-full border border-line-strong font-display text-lg font-medium"
-                  aria-hidden
-                >
+              <li key={s.title} className="rounded-lg border border-line bg-surface p-[clamp(1.25rem,2vw,2.25rem)]">
+                <span className="block font-display text-headline font-medium text-gold-ink" aria-hidden>
                   {i + 1}
                 </span>
-                <div>
-                  <h3 className="font-semibold">{s.title}</h3>
-                  <p className="mt-1 text-muted">{s.text}</p>
-                </div>
+                <h3 className="mt-3 font-semibold 2xl:text-lg">{s.title}</h3>
+                <p className="mt-1.5 text-muted 2xl:text-lg">{s.text}</p>
               </li>
             ))}
           </ol>
         </section>
       </main>
 
-      <footer className="relative border-t border-line">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-sm text-muted sm:px-8">
+      <footer className="relative border-t border-line bg-bg">
+        <div className="flex w-full flex-wrap items-center justify-between gap-x-6 gap-y-3 px-gutter pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-sm text-muted">
           <p>Hisaab: free group expense splitter and shared khata.</p>
           <button
             type="button"
@@ -161,12 +162,12 @@ const STEPS = [
 
 function Pillar({ icon: Icon, title, text }: { icon: LucideIcon; title: string; text: string }) {
   return (
-    <article>
-      <span className={cx('flex size-11 items-center justify-center rounded-md bg-accent/15 text-pos')} aria-hidden>
-        <Icon className="size-5" />
+    <article className="rounded-lg border border-line bg-surface p-[clamp(1.25rem,2vw,2.25rem)]">
+      <span className="flex size-11 items-center justify-center rounded-md bg-accent/15 text-pos 2xl:size-14" aria-hidden>
+        <Icon className="size-5 2xl:size-6" />
       </span>
-      <h3 className="mt-4 font-semibold">{title}</h3>
-      <p className="mt-1.5 text-muted">{text}</p>
+      <h3 className="mt-4 font-semibold 2xl:mt-6 2xl:text-lg">{title}</h3>
+      <p className="mt-1.5 text-muted 2xl:text-lg">{text}</p>
     </article>
   );
 }

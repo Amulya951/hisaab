@@ -6,6 +6,7 @@
  */
 import { Header } from './Header';
 import { DesktopFrame } from './layout/DesktopFrame';
+import { CENTRE, COLUMN } from './layout/widths';
 import { Rail } from './layout/Rail';
 import { Skeleton } from './ui/Skeleton';
 import { card, cx } from './ui/styles';
@@ -211,7 +212,7 @@ export function LoadingShell({ label }: { label: string }) {
           <DesktopFrame withPanel>
             <Rail activeId={null} loading onNewGroup={noop} onProfile={noop} />
             <main className="min-w-0">
-              <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
+              <div className={CENTRE}>
                 <DesktopCentreSkeleton />
               </div>
             </main>
@@ -226,7 +227,7 @@ export function LoadingShell({ label }: { label: string }) {
       {status}
       <div inert className="min-h-dvh">
         <Header onProfile={noop} />
-        <main className="mx-auto max-w-xl">
+        <main className={COLUMN}>
           <PhoneHomeSkeleton />
         </main>
       </div>

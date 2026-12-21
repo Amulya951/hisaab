@@ -68,7 +68,6 @@
 @theme inline {
   --color-*: initial;
   --color-bg: var(--bg);
-  --color-desk: var(--desk);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
   --color-line: var(--line);
@@ -101,7 +100,7 @@
   --radius-md: 10px;
   --radius-lg: 16px;
 
-  /* Six-step type scale */
+  /* Six-step type scale (plus three fluid landing-page sizes below) */
   --text-*: initial;
   --text-xs: 0.75rem; /* 12 meta, labels */
   --text-xs--line-height: 1rem;
@@ -116,12 +115,26 @@
   --text-display: 2.75rem; /* 44 the big amounts */
   --text-display--line-height: 1.05;
   --text-display--letter-spacing: -0.02em;
+
+  /* Landing page only: sizes that grow with the screen, so a wide display
+     is filled by the page rather than left with empty bands. */
+  --text-hero: clamp(2.25rem, 0.8rem + 4.2vw, 9rem); /* the h1 */
+  --text-hero--line-height: 1.02;
+  --text-hero--letter-spacing: -0.025em;
+  --text-headline: clamp(1.75rem, 1.1rem + 1.8vw, 3.5rem); /* section titles */
+  --text-headline--line-height: 1.1;
+  --text-headline--letter-spacing: -0.015em;
+  --text-lead: clamp(1.0625rem, 0.9rem + 0.45vw, 1.5rem); /* intro paragraph */
+  --text-lead--line-height: 1.55;
+
+  /* Page gutter: the space at the screen's edges, from 20px on phones to
+     96px on very wide displays. Content spans the rest (px-gutter). */
+  --spacing-gutter: clamp(1.25rem, 4vw, 6rem);
 }
 
 /* Light: warm paper, ink green-black, deep ink green, red ink. The primary theme. */
 :root {
   --bg: #fbf8f1;
-  --desk: #efe9dd; /* outside the 1600px desktop frame, no text on it */
   --surface: #fffdf8;
   --surface-2: #f3eee3;
   --line: #e3dccd; /* hairline rules (decorative) */
@@ -161,7 +174,6 @@
 /* Dark: warm dark ink, same hues raised for contrast; accent is moss, not neon. */
 .dark {
   --bg: #141310;
-  --desk: #0d0c0a;
   --surface: #1c1a16;
   --surface-2: #26231e;
   --line: #34302a;
@@ -245,10 +257,10 @@
   mask-image: linear-gradient(to bottom, #000, rgb(0 0 0 / 0.2));
 }
 
-/* Ruled paper behind the sign-in card on wide screens, fading out from the middle. */
+/* Ruled paper across the whole width of the landing and sign-in pages, fading towards the bottom. */
 .ledger-paper {
   background: repeating-linear-gradient(to bottom, transparent 0 31px, var(--rule) 31px 32px);
-  mask-image: radial-gradient(ellipse 60% 70% at 50% 50%, #000 30%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 35%, rgb(0 0 0 / 0.35));
 }
 
 /* Hide scrollbars on horizontally scrolling chip rows but keep them scrollable. */
