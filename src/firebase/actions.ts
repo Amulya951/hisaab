@@ -24,6 +24,7 @@ import { fb } from './app';
 import { docToEntry, docToGroup, entryToDoc, groupToDoc } from './convert';
 import { currentUid, useCloud } from '../store/useCloud';
 import { isMemberReferenced } from '../lib/balances';
+import { canConfirm, waitingDelta } from '../lib/payments';
 import { ledgerDelta, summarizeLedger, type Ledger } from '../lib/ledger';
 import { checkExactSplit, withoutZeroShares } from '../lib/split';
 import { formatINR } from '../lib/money';
@@ -272,10 +273,18 @@ export function removeMember(group: Group, memberId: string, ctx: RemoveContext)
   return { ok: true };
 }
 
+/**
+ * Groups just left. For a moment this device's copy can still list one, so
+ * sync.ts hides it until the server's list no longer has it.
+ */
+export const justLeft = new Set<string>();
+
 export type LeaveResult =
   | { kind: 'left' }
   /** The server's balance isn't zero (an expense arrived since the screen was drawn). */
-  | { kind: 'unsettled'; balance: Paise };
+  | { kind: 'unsettled'; balance: Paise }
+  /** A payment of mine is waiting to be confirmed. */
+  | { kind: 'unconfirmed' };
 
 /**
  * Leaves a group (not for the host). The person must neither owe nor be owed
@@ -292,7 +301,7 @@ export type LeaveResult =
 export async function leaveGroup(gid: string): Promise<LeaveResult> {
   if (!navigator.onLine) throw new Error('offline');
   const uid = currentUid();
-  return confirmed(
+  const result = await confirmed(
     guardWrite(null, async () => {
       await confirmed(waitForPendingWrites(db()), 10_000);
       return runTransaction(db(), async (tx): Promise<LeaveResult> => {
@@ -303,6 +312,7 @@ export async function leaveGroup(gid: string): Promise<LeaveResult> {
         if (!mine) throw Object.assign(new Error('Not in this group'), { code: 'not-found' });
         const balance = group.balances?.[mine.id] ?? 0;
         if (balance !== 0) return { kind: 'unsettled', balance };
+        if (group.unconfirmed?.[mine.id]) return { kind: 'unconfirmed' };
         tx.update(
           groupRef(gid),
           new FieldPath('members', mine.id, 'removed'), true,
@@ -317,6 +327,11 @@ export async function leaveGroup(gid: string): Promise<LeaveResult> {
     })!,
     25_000,
   );
+  if (result.kind === 'left') {
+    justLeft.add(gid);
+    useCloud.setState((s) => ({ groups: s.groups.filter((g) => g.id !== gid) }));
+  }
+  return result;
 }
 
 // ─── Expenses & payments ─────────────────────────────────────────────────────
@@ -346,6 +361,7 @@ const versionOf = (e: Entry) => `${e.rev ?? 0}:${e.updatedAt ?? e.createdAt}`;
 export const writeKeys = {
   newEntry: (draftId: string) => `entry:${draftId}`,
   editEntry: (e: Entry) => `entry:${e.id}@${versionOf(e)}`,
+  confirmPayment: (e: Entry) => `entry:${e.id}@${versionOf(e)}:confirm`,
   removeEntry: (e: Entry) => `entry:${e.id}@${versionOf(e)}:remove`,
   newGroup: (draftId: string) => `group:${draftId}`,
 };
@@ -392,8 +408,14 @@ function sendEntry(group: Group, change: EntryChange): Promise<void> {
   const after = change.op === 'create' ? change.entry : change.after;
   const batch = writeBatch(db());
   if (change.op === 'create') {
+    // Without running totals nothing can count waiting payments, so an older group's
+    // payment is saved as before, until the group is upgraded (when it's next opened).
+    const { confirmedBy, confirmedAt: _at, ...rest } = entryToDoc(after);
     batch.set(entryRef(group.id, after.id), {
-      ...entryToDoc(after),
+      ...rest,
+      ...(ledger && confirmedBy !== undefined
+        ? { confirmedBy, confirmedAt: confirmedBy === null ? null : serverNow() }
+        : {}),
       createdAt: serverNow(),
       updatedAt: serverNow(),
       ...(ledger ? { rev: 0 } : {}),
@@ -412,6 +434,8 @@ function sendEntry(group: Group, change: EntryChange): Promise<void> {
     if (d.entryCount) pairs.push('entryCount', increment(d.entryCount));
     if (d.expenseCount) pairs.push('expenseCount', increment(d.expenseCount));
     if (d.totalSpent) pairs.push('totalSpent', increment(d.totalSpent));
+    const waiting = waitingDelta(change.op === 'create' ? null : change.before, after);
+    if (waiting) pairs.push(new FieldPath('unconfirmed', waiting.from), increment(waiting.by));
   }
   const [field, value, ...rest] = pairs;
   batch.update(groupRef(group.id), field as string | FieldPath, value, ...rest);
@@ -470,8 +494,25 @@ export function addSettlement(group: Group, input: { from: string; to: string; a
   const s: Settlement = {
     kind: 'settlement', id: draftId, groupId: group.id, ...input,
     createdAt: t, createdBy: uid, updatedAt: t, updatedBy: uid, deleted: false,
+    // Waits for whoever received it, unless the person recording it can vouch for it.
+    confirmedBy: canConfirm(group, input, uid) ? uid : null,
   };
   return commitEntry(group, { op: 'create', entry: s }, writeKeys.newEntry(draftId));
+}
+
+/** "Yes, I got it": the payment stops waiting. (Refusing it is removeEntry.) */
+export function confirmPayment(group: Group, payment: Settlement): boolean {
+  const uid = currentUid();
+  return commitEntry(
+    group,
+    {
+      op: 'update',
+      before: payment,
+      after: { ...payment, confirmedBy: uid },
+      patch: { confirmedBy: uid, confirmedAt: serverNow(), updatedBy: uid },
+    },
+    writeKeys.confirmPayment(payment),
+  );
 }
 
 /** Soft delete: hidden everywhere and excluded from balances, but kept on record. */
@@ -641,6 +682,7 @@ export async function previewInvite(token: string): Promise<InvitePreview | 'exp
 export async function joinWithInvite(inv: InvitePreview): Promise<void> {
   const uid = currentUid();
   const t = now();
+  justLeft.delete(inv.groupId);
   const old = inv.memberId
     ? null
     : await getDoc(leftRef(uid, inv.groupId)).then(

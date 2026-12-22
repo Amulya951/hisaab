@@ -38,6 +38,7 @@ import { HisaabMark } from './components/ui/HisaabMark';
 import { DESKTOP_QUERY, useMediaQuery } from './utils/useMediaQuery';
 import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
+import { PaymentsToConfirm } from './components/PaymentsToConfirm';
 import { SettleUpSheet } from './components/SettleUpSheet';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Toaster, toast } from './components/ui/Toast';
@@ -98,6 +99,7 @@ type OpenSheet =
   | 'leaveGroup'
   | 'leaveUnsettled'
   | 'leaveSettle'
+  | 'leaveUnconfirmed'
   | 'profile';
 
 function Home() {
@@ -166,6 +168,7 @@ function Home() {
     );
     if (check.kind === 'ok') return setSheet('leaveGroup');
     if (check.kind === 'unsettled') return setSheet('leaveUnsettled');
+    if (check.kind === 'unconfirmed') return setSheet('leaveUnconfirmed');
     toast(
       {
         host: 'The host can’t leave the group.',
@@ -185,11 +188,11 @@ function Home() {
     try {
       const res = await leaveGroup(group.id);
       if (res.kind === 'left') {
-        // Gone from the screen now, without waiting for the server to say so.
-        useCloud.setState((s) => ({ groups: s.groups.filter((g) => g.id !== group.id) }));
         setActiveGroup(null);
         setTab('balances');
         toast(`You left "${group.name}"`);
+      } else if (res.kind === 'unconfirmed') {
+        toast('One of your payments is waiting to be confirmed, so you’re still in the group.');
       } else {
         // An expense arrived just now. The screen updates by itself; say why nothing happened.
         toast(
@@ -357,6 +360,31 @@ function Home() {
             onConfirm={() => setSheet('leaveSettle')}
             onCancel={() => setSheet('groupOptions')}
           />
+          <Sheet
+            open={sheet === 'leaveUnconfirmed'}
+            onClose={close}
+            title="Waiting for a confirmation"
+            footer={
+              <button type="button" className={cx(btn.primary, 'w-full')} onClick={close}>
+                OK
+              </button>
+            }
+          >
+            <div className="space-y-3 text-muted">
+              {view.waiting
+                .filter((p) => p.from === view.meId)
+                .map((p) => (
+                  <p key={p.id}>
+                    Your payment of <strong className="text-ink">{formatINR(p.amount)}</strong> to{' '}
+                    <strong className="text-ink">{view.fullNameOf(p.to)}</strong> isn’t confirmed yet.
+                  </p>
+                ))}
+              <p>
+                You can leave once it’s confirmed. Ask them to open this group in Hisaab and tap “Yes, I got it”. The host,{' '}
+                {view.fullNameOf(view.group.hostMemberId)}, can confirm it too.
+              </p>
+            </div>
+          </Sheet>
           <SettleUpSheet
             open={sheet === 'leaveSettle'}
             onClose={close}
@@ -396,7 +424,7 @@ function Home() {
               ) : view ? (
                 <>
                   <div className="mt-3">{groupHeader}</div>
-                  {nudge}
+                  {view && <PaymentsToConfirm view={view} />}{nudge}
                   {/* Balances live in the right panel, so History needs no tab here */}
                   {!entriesReady ? (
                     <>
@@ -459,7 +487,7 @@ function Home() {
             <>
               <GroupSelector activeId={view.group.id} onNewGroup={() => openNewGroup()} />
               {groupHeader}
-              {nudge}
+              {view && <PaymentsToConfirm view={view} />}{nudge}
 
               <div
                 role="tablist"

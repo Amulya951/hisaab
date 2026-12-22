@@ -50,6 +50,8 @@ export interface Group {
   balances?: Record<string, Paise>;
   /** Entries (expenses + payments) that haven't been removed. */
   entryCount?: number;
+  /** memberId → how many of their payments wait to be confirmed (lib/payments.ts). */
+  unconfirmed?: Record<string, number>;
   /** Expenses that haven't been removed. */
   expenseCount?: number;
   /** Sum of the amounts of those expenses, in paise. */
@@ -105,6 +107,12 @@ export interface Settlement extends EntryMeta {
   from: string;
   to: string;
   amount: Paise;
+  /**
+   * Account that said the money arrived; null while waiting. Absent on
+   * payments from before this existed, which count as confirmed.
+   */
+  confirmedBy?: string | null;
+  confirmedAt?: number | null;
 }
 
 export type Entry = Expense | Settlement;

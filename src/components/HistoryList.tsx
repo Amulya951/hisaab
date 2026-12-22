@@ -3,12 +3,14 @@ import { m, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import { ChevronDown, CloudUpload, HandCoins, History, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Paise, Settlement } from '../types';
 import { formatINR } from '../lib/money';
+import { isWaiting } from '../lib/payments';
 import { peopleIn } from '../lib/leave';
 import { removeEntry, tryWrite } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
 import { dayLabel, timeLabel } from '../utils/date';
 import { useMediaQuery } from '../utils/useMediaQuery';
+import { ConfirmPaymentButtons } from './PaymentsToConfirm';
 import { ExpenseForm } from './ExpenseForm';
 import { ConfirmDialog } from './ui/ConfirmDialog';
 import { EmptyState } from './ui/EmptyState';
@@ -341,6 +343,9 @@ function SettlementItem({
   const mine = s.to === me ? 'you received' : s.from === me ? 'you paid' : null;
   const addedBy = view.addedBy(s);
   const canEdit = view.canEdit(s);
+  const waiting = isWaiting(s);
+  const confirmable = waiting && view.canConfirm(s);
+  const opens = canEdit || confirmable;
 
   const body = (
     <>
@@ -356,6 +361,11 @@ function SettlementItem({
           Payment · {timeLabel(s.createdAt)}
           {addedBy && addedBy !== 'You' ? ` · added by ${addedBy}` : ''}
         </span>
+        {waiting && (
+          <span className="block text-xs font-medium text-gold-ink">
+            Waiting for {s.to === me ? 'you' : view.fullNameOf(s.to)} to confirm
+          </span>
+        )}
       </span>
       <AmountCell note={mine} amount={s.amount} tone="ink" />
     </>
@@ -365,8 +375,8 @@ function SettlementItem({
     <li>
       <SwipeToDelete enabled={canSwipe} onDelete={onDelete} swiped={swiped}>
         <div className={ROW}>
-          {canEdit ? (
-            // Opens to show a labelled Delete (the only way to delete on touch screens)
+          {opens ? (
+            // Opens to show a labelled Delete (the only way to delete on touch screens), and Yes/No while it waits
             <button
               type="button"
               className={ROW_BUTTON}
@@ -387,9 +397,10 @@ function SettlementItem({
         </div>
       </SwipeToDelete>
 
-      {open && canEdit && (
-        <div className={PANEL}>
-          <DeleteButton label="Delete payment" onDelete={onDelete} />
+      {open && opens && (
+        <div className={cx(PANEL, 'flex flex-wrap gap-2')}>
+          {confirmable && <ConfirmPaymentButtons payment={s} view={view} />}
+          {canEdit && <DeleteButton label="Delete payment" onDelete={onDelete} />}
         </div>
       )}
     </li>

@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Entry, Group, Profile } from '../types';
+import type { Entry, Group, Profile, Settlement } from '../types';
 
 export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'ready';
 
@@ -44,6 +44,8 @@ export interface CloudState {
   /** Ids of entries saved on this device but not yet uploaded, by group id. */
   pending: Record<string, string[]>;
   history: HistoryPaging;
+  /** Payments waiting to be confirmed in the open group, however old (not just the loaded page). */
+  waiting: { groupId: string | null; list: Settlement[] };
   online: boolean;
   /** Follow the next ENTRY_PAGE older entries of the open group. */
   loadMoreEntries: () => void;
@@ -64,6 +66,7 @@ export const emptyData = {
   entries: {},
   pending: {},
   history: firstPage(null),
+  waiting: { groupId: null, list: [] },
 } satisfies Partial<CloudState>;
 
 export const useCloud = create<CloudState>()((set) => ({

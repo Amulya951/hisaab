@@ -18,6 +18,11 @@ describe('checkLeave', () => {
     expect(checkLeave(group(1), me, fine)).toEqual({ kind: 'unsettled', balance: 1 });
   });
 
+  it('waits for their payments to be confirmed', () => {
+    expect(checkLeave({ ...group(0), unconfirmed: { me: 1 } }, me, fine)).toEqual({ kind: 'unconfirmed' });
+    expect(checkLeave({ ...group(0), unconfirmed: { me: 0, host: 2 } }, me, fine).kind).toBe('ok');
+  });
+
   it('never lets the host leave', () => {
     expect(checkLeave({ hostUid: 'u-me', balances: { me: 0 } }, me, fine).kind).toBe('host');
   });

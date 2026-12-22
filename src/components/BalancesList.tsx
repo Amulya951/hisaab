@@ -60,7 +60,11 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
             <Stamp />
             <div>
               <p className="font-semibold">All settled up</p>
-              <p className="text-sm text-muted">Nobody owes anybody in this group.</p>
+              <p className="text-sm text-muted">
+                {view.waiting.length === 0
+                  ? 'Nobody owes anybody in this group.'
+                  : `Once ${view.waiting.length === 1 ? 'a payment is' : `${view.waiting.length} payments are`} confirmed, nobody owes anybody.`}
+              </p>
             </div>
           </div>
         ) : (

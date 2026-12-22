@@ -11,6 +11,8 @@ export type LeaveCheck =
   | { kind: 'host' }
   /** Positive: is owed money. Negative: owes money. */
   | { kind: 'unsettled'; balance: Paise }
+  /** A payment they made is waiting for the receiver to confirm it (lib/payments.ts). */
+  | { kind: 'unconfirmed' }
   /** Changes made on this device haven't reached the server yet. */
   | { kind: 'unsynced' }
   /** An older group whose running balances haven't been stored yet: nothing for the server to check. */
@@ -18,7 +20,7 @@ export type LeaveCheck =
   | { kind: 'offline' };
 
 export function checkLeave(
-  group: Pick<Group, 'hostUid' | 'balances'>,
+  group: Pick<Group, 'hostUid' | 'balances' | 'unconfirmed'>,
   me: { uid: string; memberId: string },
   now: { online: boolean; unsynced: boolean },
 ): LeaveCheck {
@@ -26,6 +28,7 @@ export function checkLeave(
   // The balance first: it's the thing the person can do something about.
   const balance = group.balances?.[me.memberId] ?? 0;
   if (balance !== 0) return { kind: 'unsettled', balance };
+  if (group.unconfirmed?.[me.memberId]) return { kind: 'unconfirmed' };
   if (!now.online) return { kind: 'offline' };
   if (!group.balances) return { kind: 'notReady' };
   if (now.unsynced) return { kind: 'unsynced' };

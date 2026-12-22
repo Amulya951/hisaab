@@ -20,6 +20,8 @@ rules_version = '2';
 //     spot that already belongs to an account. Group links can expire.
 //   - Anyone but the host can leave, once their balance is exactly 0. Coming
 //     back by the group link gives them their old spot, not a second one.
+//   - A payment waits until whoever received it confirms it (or says it never
+//     came, which removes it). Nobody can leave while one of theirs waits.
 //   - Times are the server's, not the phone's.
 //   - You can only edit your own profile.
 
@@ -81,7 +83,8 @@ service cloud.firestore {
     function validGroup(d) {
       return d.keys().hasAll(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'lastJoinToken', 'lastJoinMemberId',
-                             'lastLeaveMemberId', 'balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'createdAt', 'updatedAt'])
+                             'lastLeaveMemberId', 'balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'unconfirmed',
+                             'createdAt', 'updatedAt'])
         && isText(d.name, 60)
         && d.memberUids is list && d.memberUids.size() <= 50
         && d.members is map && d.members.size() <= 50
@@ -106,14 +109,16 @@ service cloud.firestore {
         && (!('entryCount' in d) || isCount(d.entryCount))
         && (!('expenseCount' in d) || isCount(d.expenseCount))
         && (!('totalSpent' in d) || isCount(d.totalSpent))
-        && (!('lastEntryId' in d) || isText(d.lastEntryId, 128));
+        && (!('lastEntryId' in d) || isText(d.lastEntryId, 128))
+        // memberId → how many payments from them wait to be confirmed (kept by paymentTotals)
+        && (!('unconfirmed' in d) || (d.unconfirmed is map && d.unconfirmed.size() <= 50));
     }
 
     // A brand-new group has no money in it yet.
     function emptyLedger(d) {
       return !('balances' in d)
         || (d.balances.size() == 0 && d.entryCount == 0 && d.expenseCount == 0 && d.totalSpent == 0
-            && !('lastEntryId' in d));
+            && !('lastEntryId' in d) && !('unconfirmed' in d));
     }
 
     function validProfile(d) {
@@ -215,7 +220,7 @@ service cloud.firestore {
           && me() in after.memberUids
           && after.memberUids.toSet().difference(before.memberUids.toSet()).size() == 0
           && isNow(after.updatedAt)
-          && !changed.hasAny(['entryCount', 'expenseCount', 'totalSpent', 'lastEntryId'])
+          && !changed.hasAny(['entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'unconfirmed'])
           && (!changed.hasAny(['balances']) || onlyRemovedPeopleLeaveBalances(before.balances, after));
       }
       function onlyRemovedPeopleLeaveBalances(beforeBalances, after) {
@@ -236,7 +241,7 @@ service cloud.firestore {
         let after = request.resource.data;
         return verified() && me() in before.memberUids
           && after.diff(before).affectedKeys()
-               .hasOnly(['balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'updatedAt'])
+               .hasOnly(['balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'unconfirmed', 'updatedAt'])
           && serverNow(after.updatedAt)
           && (!('balances' in before)
               || ('lastEntryId' in after
@@ -310,6 +315,7 @@ service cloud.firestore {
           && serverNow(after.updatedAt)
           && 'balances' in before
           && before.balances.get(mid, 0) == 0
+          && before.get('unconfirmed', {}).get(mid, 0) == 0
           && after.memberUids.size() == before.memberUids.size() - 1
           && after.memberUids.toSet() == before.memberUids.toSet().difference([me()].toSet())
           && after.members.diff(before.members).affectedKeys() == [mid].toSet()
@@ -331,11 +337,18 @@ service cloud.firestore {
           && request.resource.data.updatedBy == me()
           && request.resource.data.deleted == false
           && createdNow(request.resource.data)
-          && withTotals(request.resource.data, 0);
+          && withTotals(request.resource.data, 0)
+          && (olderGroup()
+              || (request.resource.data.kind == 'settlement'
+                    ? newPayment(request.resource.data)
+                    : waitingUnchanged()));
 
         // Edit or remove (soft delete): only whoever added it, or the host.
+        // A payment can also be confirmed, or removed, by whoever received it.
         allow update: if isMember(gid)
-          && (resource.data.createdBy == me() || isHost(gid))
+          && (resource.data.kind == 'settlement' && !olderGroup()
+                ? paymentChange(resource.data, request.resource.data)
+                : ((resource.data.createdBy == me() || isHost(gid)) && (olderGroup() || waitingUnchanged())))
           && validEntry(request.resource.data)
           // Shares are re-checked whenever the money changes. (Removing an
           // entry doesn't touch them, so entries saved before this check
@@ -382,6 +395,65 @@ service cloud.firestore {
                 && after.updatedAt == request.time);
         }
 
+        // ----- payments wait to be confirmed -----
+        // confirmedBy: null while waiting, else the account that said the
+        // money arrived. Absent on payments from before this existed, which
+        // count as confirmed.
+
+        // Who can say a payment arrived: the person who received it. The host
+        // can too, but not for a payment the host made, unless the receiver
+        // has no account in the group and so could never answer.
+        function canConfirm(d) {
+          let g = groupData(gid);
+          let receiver = g.members[d.to].uid;
+          return me() == receiver
+            || (g.hostUid == me() && (d.from != g.hostMemberId || !(receiver in g.memberUids)));
+        }
+
+        function newPayment(d) {
+          return !('confirmedBy' in d)
+            // App versions from before confirmation, while they're being replaced.
+            ? (request.time < timestamp.date(2027, 1, 15) && !('confirmedAt' in d) && paymentTotals(d, 1, 0))
+            : d.confirmedBy == null
+              ? (d.confirmedAt == null && paymentTotals(d, 1, 1))
+              : (d.confirmedBy == me() && d.confirmedAt == request.time && canConfirm(d) && paymentTotals(d, 1, 0));
+        }
+
+        // Who paid whom, and how much, never changes. It can be confirmed, or
+        // removed; once removed it stays removed.
+        function paymentChange(old, d) {
+          let waiting = 'confirmedBy' in old && old.confirmedBy == null;
+          let changed = d.diff(old).affectedKeys();
+          return old.deleted == false
+            && ((d.deleted == false
+                  && waiting && canConfirm(old)
+                  && changed.hasOnly(['confirmedBy', 'confirmedAt', 'updatedAt', 'updatedBy', 'rev'])
+                  && d.confirmedBy == me() && d.confirmedAt == request.time
+                  && paymentTotals(d, 0, -1))
+                || (d.deleted == true
+                  && (old.createdBy == me() || isHost(gid) || (waiting && canConfirm(old)))
+                  && changed.hasOnly(['deleted', 'deletedAt', 'deletedBy', 'updatedAt', 'updatedBy', 'rev'])
+                  && paymentTotals(d, -1, waiting ? -1 : 0)));
+        }
+
+        // The group's totals move by exactly this payment: `sign` × the amount
+        // from payer to receiver, and `wait` more payments waiting.
+        function paymentTotals(d, sign, wait) {
+          let before = groupData(gid);
+          let after = getAfter(groupPath(gid)).data;
+          return after.balances.get(d.from, 0) == before.balances.get(d.from, 0) + sign * d.amount
+            && after.balances.get(d.to, 0) == before.balances.get(d.to, 0) - sign * d.amount
+            && after.balances.diff(before.balances).affectedKeys().hasOnly([d.from, d.to])
+            && after.get('unconfirmed', {}).get(d.from, 0) == before.get('unconfirmed', {}).get(d.from, 0) + wait
+            && after.get('unconfirmed', {}).diff(before.get('unconfirmed', {})).affectedKeys()
+                 .hasOnly(wait == 0 ? [] : [d.from]);
+        }
+
+        // Expenses never touch the waiting payments.
+        function waitingUnchanged() {
+          return getAfter(groupPath(gid)).data.get('unconfirmed', {}) == groupData(gid).get('unconfirmed', {});
+        }
+
         // Whole, positive paise that add up exactly to the amount.
         function validShares(d) {
           let total = sum50(d.shares.values());
@@ -415,7 +487,8 @@ service cloud.firestore {
 
         function validSettlement(d, members) {
           return d.keys().hasOnly(['kind', 'groupId', 'from', 'to', 'amount',
-                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'deleted', 'deletedAt', 'deletedBy', 'rev'])
+                                   'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'deleted', 'deletedAt', 'deletedBy', 'rev',
+                                   'confirmedBy', 'confirmedAt'])
             && d.from in members && d.to in members && d.from != d.to;
         }
       }

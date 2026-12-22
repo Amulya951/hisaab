@@ -57,6 +57,7 @@ export function docToGroup(id: string, d: DocumentData): Group {
     createdAt: toMillis(d.createdAt),
     updatedAt: toMillis(d.updatedAt),
     ...(ledger ?? {}),
+    ...(d.unconfirmed ? { unconfirmed: d.unconfirmed as Record<string, number> } : {}),
   };
 }
 
@@ -82,6 +83,7 @@ export function docToEntry(id: string, d: DocumentData): Entry {
     id,
     createdAt: toMillis(d.createdAt),
     ...(d.updatedAt !== undefined ? { updatedAt: toMillis(d.updatedAt) } : {}),
+    ...(d.confirmedAt ? { confirmedAt: toMillis(d.confirmedAt) } : {}),
     ...(d.deletedAt !== undefined ? { deletedAt: d.deletedAt === null ? null : toMillis(d.deletedAt) } : {}),
   } as Entry;
 }

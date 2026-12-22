@@ -4,8 +4,9 @@ import { usePrefs } from './usePrefs';
 import { readLedger, summarizeLedger } from '../lib/ledger';
 import { simplifyDebts } from '../lib/settle';
 import { canEditEntry, isHost, myMemberId } from '../lib/permissions';
+import { canConfirm, receiverCanAnswer } from '../lib/payments';
 import { pastMembers, peopleWithMoney } from '../lib/leave';
-import type { Entry, Group, Member, Paise, Transfer } from '../types';
+import type { Entry, Group, Member, Paise, Settlement, Transfer } from '../types';
 
 export interface GroupView {
   group: Group;
@@ -17,6 +18,12 @@ export interface GroupView {
   activeMembers: Member[];
   /** activeMembers, plus anyone who has gone but still owes or is owed money. */
   moneyMembers: Member[];
+  /** Payments nobody has confirmed yet, newest first. */
+  waiting: Settlement[];
+  /** Those that are mine to answer: paid to me, or (as host) to someone who can't answer. */
+  toConfirm: Settlement[];
+  /** I may say whether this payment arrived. */
+  canConfirm: (p: Settlement) => boolean;
   /** People who left or were removed, latest first. */
   pastMembers: Member[];
   /** "Left" or "Removed" for someone no longer in the group, else null. */
@@ -71,6 +78,7 @@ export function useActiveGroupView(): GroupView | null {
   const allPending = useCloud((s) => s.pending);
   const history = useCloud((s) => s.history);
   const profiles = useCloud((s) => s.profiles);
+  const waitingNow = useCloud((s) => s.waiting);
   const uid = useCloud((s) => s.user?.uid ?? null);
   const activeGroupId = usePrefs((s) => s.activeGroupId);
 
@@ -90,6 +98,7 @@ export function useActiveGroupView(): GroupView | null {
     const balances: Record<string, Paise> = stored
       ? { ...Object.fromEntries(memberIds.map((id) => [id, 0])), ...stored.balances }
       : ledger.balances;
+    const waiting = waitingNow.groupId === group.id ? waitingNow.list : [];
     const paging = history.groupId === group.id ? history : null;
 
     const byId = new Map(group.members.map((m) => [m.id, m]));
@@ -111,6 +120,9 @@ export function useActiveGroupView(): GroupView | null {
       activeMembers: group.members.filter((m) => !m.removed),
       moneyMembers: peopleWithMoney(group, balances),
       pastMembers: pastMembers(group),
+      waiting,
+      toConfirm: waiting.filter((p) => canConfirm(group, p, uid) && (p.to === meId || !receiverCanAnswer(group, p.to))),
+      canConfirm: (p) => canConfirm(group, p, uid),
       goneLabel: (id) => {
         const m = byId.get(id);
         return m?.removed ? (m.leftAt ? 'Left' : 'Removed') : null;
@@ -137,5 +149,5 @@ export function useActiveGroupView(): GroupView | null {
       canEdit: (e) => canEditEntry(e, group, uid),
       tones: Object.fromEntries(group.members.filter((m) => m.id !== meId).map((m, i) => [m.id, i])),
     } satisfies GroupView;
-  }, [groups, allEntries, allPending, history, profiles, uid, activeGroupId]);
+  }, [groups, allEntries, allPending, history, profiles, waitingNow, uid, activeGroupId]);
 }
