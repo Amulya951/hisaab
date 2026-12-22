@@ -23,6 +23,7 @@ import { SetupNeeded, Splash } from './components/StatusScreens';
 import { Rail } from './components/layout/Rail';
 import { SidePanel } from './components/layout/SidePanel';
 import { DesktopFrame } from './components/layout/DesktopFrame';
+import { CENTRE, COLUMN } from './components/layout/widths';
 import {
   BalancesSkeleton,
   DesktopCentreSkeleton,
@@ -280,7 +281,7 @@ function Home() {
           />
 
           <main className="min-w-0">
-            <div className="mx-auto max-w-3xl px-4 pt-5 pb-12">
+            <div className={CENTRE}>
               <OfflineBanner />
               <MigrateBanner />
 
@@ -342,7 +343,7 @@ function Home() {
       <div className="min-h-dvh pb-[calc(8rem+env(safe-area-inset-bottom))]">
         <Header onProfile={() => setSheet('profile')} />
 
-        <main className="mx-auto max-w-xl">
+        <main className={COLUMN}>
           <OfflineBanner />
           <MigrateBanner />
 
@@ -415,7 +416,7 @@ function Home() {
         {/* Floating "Add expense", the most common action, within thumb reach */}
         {view && (
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-            <div className="mx-auto flex max-w-xl justify-end px-5">
+            <div className="flex justify-end px-5 sm:px-8 md:px-12">
               {/* Grows into the Add expense sheet (layoutId). transition-[scale]: CSS mustn't also animate the transform motion drives. */}
               <m.button
                 type="button"
