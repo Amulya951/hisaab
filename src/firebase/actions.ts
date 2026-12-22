@@ -15,6 +15,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
   type DocumentData,
@@ -61,6 +62,8 @@ export const GROUP_LINK_DAYS = 30;
 const groupLinkExpiry = () => Timestamp.fromMillis(now() + GROUP_LINK_DAYS * 86_400_000);
 const groupRef = (gid: string) => doc(db(), 'groups', gid);
 const entryRef = (gid: string, eid: string) => doc(db(), 'groups', gid, 'entries', eid);
+/** Private note: which spot was mine in a group I left (so I can get it back). */
+const leftRef = (uid: string, gid: string) => doc(db(), 'users', uid, 'left', gid);
 const inviteRef = (token: string) => doc(db(), 'invites', token);
 
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
@@ -200,6 +203,7 @@ export function addMember(group: Group, name: string): Result {
         updateFields(group.id, [
           new FieldPath('members', existing.id, 'removed'), false,
           new FieldPath('members', existing.id, 'uid'), null,
+          new FieldPath('members', existing.id, 'leftAt'), deleteField(),
           'updatedAt', serverNow(),
         ])
       : updateFields(group.id, [
@@ -266,6 +270,53 @@ export function removeMember(group: Group, memberId: string, ctx: RemoveContext)
   pairs.push('updatedAt', serverNow());
   guardWrite(`unmember:${group.id}:${memberId}:${group.updatedAt}`, () => updateFields(group.id, pairs))?.catch(report);
   return { ok: true };
+}
+
+export type LeaveResult =
+  | { kind: 'left' }
+  /** The server's balance isn't zero (an expense arrived since the screen was drawn). */
+  | { kind: 'unsettled'; balance: Paise };
+
+/**
+ * Leaves a group (not for the host). The person must neither owe nor be owed
+ * anything, checked on the server's copy and again by the rules.
+ *
+ * In a transaction, not an ordinary write: those are queued while offline and
+ * sent later, and nobody should drop out of a group hours after they tapped
+ * the button. A transaction either happens now or fails. Changes still on
+ * their way from this device go first, so they count.
+ *
+ * The spot stays in the group, hidden, so past expenses keep the name; a
+ * private note remembers which one it was, for coming back (joinWithInvite).
+ */
+export async function leaveGroup(gid: string): Promise<LeaveResult> {
+  if (!navigator.onLine) throw new Error('offline');
+  const uid = currentUid();
+  return confirmed(
+    guardWrite(null, async () => {
+      await confirmed(waitForPendingWrites(db()), 10_000);
+      return runTransaction(db(), async (tx): Promise<LeaveResult> => {
+        const snap = await tx.get(groupRef(gid));
+        if (!snap.exists()) throw Object.assign(new Error('Group not found'), { code: 'not-found' });
+        const group = docToGroup(gid, snap.data());
+        const mine = group.members.find((m) => m.uid === uid && !m.removed);
+        if (!mine) throw Object.assign(new Error('Not in this group'), { code: 'not-found' });
+        const balance = group.balances?.[mine.id] ?? 0;
+        if (balance !== 0) return { kind: 'unsettled', balance };
+        tx.update(
+          groupRef(gid),
+          new FieldPath('members', mine.id, 'removed'), true,
+          new FieldPath('members', mine.id, 'leftAt'), serverNow(),
+          'memberUids', arrayRemove(uid),
+          'lastLeaveMemberId', mine.id,
+          'updatedAt', serverNow(),
+        );
+        tx.set(leftRef(uid, gid), { memberId: mine.id, leftAt: serverNow() });
+        return { kind: 'left' };
+      });
+    })!,
+    25_000,
+  );
 }
 
 // ─── Expenses & payments ─────────────────────────────────────────────────────
@@ -583,29 +634,49 @@ export async function previewInvite(token: string): Promise<InvitePreview | 'exp
 
 /**
  * Joins the group. Personal link: attaches my account to that person's spot
- * (their whole history becomes mine). Group link: adds me as a new person.
+ * (their whole history becomes mine). Group link: adds me as a new person,
+ * or, if I left this group before, puts me back in my old spot.
  * The rules check the token, so this only works with a real invite.
  */
 export async function joinWithInvite(inv: InvitePreview): Promise<void> {
   const uid = currentUid();
   const t = now();
-  const mid = newId();
-  const sent = guardWrite(`join:${inv.token}`, () =>
-    inv.memberId
-      ? updateFields(inv.groupId, [
-          'memberUids', arrayUnion(uid),
-          new FieldPath('members', inv.memberId, 'uid'), uid,
-          'lastJoinToken', inv.token,
-          'updatedAt', serverNow(),
-        ])
-      : updateFields(inv.groupId, [
-          'memberUids', arrayUnion(uid),
-          new FieldPath('members', mid), { name: myName().slice(0, 30), uid, removed: false, order: t },
-          'lastJoinToken', inv.token,
-          'lastJoinMemberId', mid,
-          'updatedAt', serverNow(),
-        ]),
-  );
+  const old = inv.memberId
+    ? null
+    : await getDoc(leftRef(uid, inv.groupId)).then(
+        (d) => (d.data()?.memberId as string | undefined) ?? null,
+        () => null, // can't tell: join as a new person
+      );
+  const access = ['memberUids', arrayUnion(uid), 'lastJoinToken', inv.token, 'updatedAt', serverNow()];
+  const claim = (mid: string) => updateFields(inv.groupId, [...access, new FieldPath('members', mid, 'uid'), uid]);
+  const goBack = (mid: string) =>
+    updateFields(inv.groupId, [
+      ...access,
+      new FieldPath('members', mid, 'removed'), false,
+      new FieldPath('members', mid, 'leftAt'), deleteField(),
+      'lastJoinMemberId', mid,
+    ]);
+  const addNew = () => {
+    const mid = newId();
+    return updateFields(inv.groupId, [
+      ...access,
+      new FieldPath('members', mid), { name: myName().slice(0, 30), uid, removed: false, order: t },
+      'lastJoinMemberId', mid,
+    ]);
+  };
+  // No duplicate key: the same link may be used again after leaving. (A double
+  // tap can't join twice: the rules refuse someone who is already in.)
+  const sent = guardWrite(null, async () => {
+    if (inv.memberId) return claim(inv.memberId);
+    if (!old) return addNew();
+    try {
+      await goBack(old);
+    } catch (err) {
+      // The spot isn't mine anymore (e.g. the host gave it to someone else).
+      if ((err as { code?: string })?.code !== 'permission-denied') throw err;
+      await addNew();
+    }
+  });
   if (sent) await confirmed(sent);
 }
 

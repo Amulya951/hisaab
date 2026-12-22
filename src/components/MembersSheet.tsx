@@ -130,6 +130,32 @@ function MembersEditor({ view }: { view: GroupView }) {
         ))}
       </ul>
 
+      {view.pastMembers.length > 0 && (
+        <section aria-labelledby="past-heading" className="mt-5">
+          <h3 id="past-heading" className="text-xs font-semibold tracking-wider text-muted uppercase">
+            Past members
+          </h3>
+          <ul className="mt-1 divide-y divide-line">
+            {view.pastMembers.map((m) => {
+              const b = balances[m.id] ?? 0;
+              return (
+                <li key={m.id} className="flex items-baseline justify-between gap-3 py-2 text-sm">
+                  <span className="min-w-0 truncate">{view.fullNameOf(m.id)}</span>
+                  <span className="shrink-0 text-xs text-muted">
+                    {m.leftAt ? `Left ${shortDate(m.leftAt)}` : 'Removed'}
+                    {b !== 0 && (
+                      <span className={b > 0 ? 'text-pos' : 'text-neg'}>
+                        {b > 0 ? ` · is owed ${formatINR(b)}` : ` · owes ${formatINR(-b)}`}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
       {!isHost && (
         <p className="mt-4 rounded-md bg-surface-2 p-3 text-xs text-muted">
           Only the host, {view.fullNameOf(group.hostMemberId)}, can add, rename or remove people.

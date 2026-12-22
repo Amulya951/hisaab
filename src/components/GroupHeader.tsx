@@ -66,7 +66,7 @@ export function GroupHeader({ view, onMembers, onCopySummary, onOptions, loading
         )}
 
         <div className="relative mt-5 grid grid-cols-2 gap-2 @lg:flex @lg:shrink-0">
-          <button type="button" onClick={onMembers} className={btn.small} aria-label="Members and invites">
+          <button type="button" onClick={onMembers} className={btn.small} aria-label={activeMembers.length > 1 ? 'Members and invites' : 'Invite and members'}>
             {activeMembers.length > 1 ? (
               <span className="flex -space-x-1.5" aria-hidden>
                 {activeMembers.slice(0, 3).map((m) => (

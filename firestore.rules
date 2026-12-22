@@ -18,6 +18,8 @@ rules_version = '2';
 //   - You can join a group only through an invite link. A personal link claims
 //     one specific "not joined yet" person exactly once; nobody can take over a
 //     spot that already belongs to an account. Group links can expire.
+//   - Anyone but the host can leave, once their balance is exactly 0. Coming
+//     back by the group link gives them their old spot, not a second one.
 //   - Times are the server's, not the phone's.
 //   - You can only edit your own profile.
 
@@ -79,15 +81,14 @@ service cloud.firestore {
     function validGroup(d) {
       return d.keys().hasAll(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['name', 'hostUid', 'hostMemberId', 'memberUids', 'members', 'inviteToken', 'lastJoinToken', 'lastJoinMemberId',
-                             'balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'createdAt', 'updatedAt'])
+                             'lastLeaveMemberId', 'balances', 'entryCount', 'expenseCount', 'totalSpent', 'lastEntryId', 'createdAt', 'updatedAt'])
         && isText(d.name, 60)
         && d.memberUids is list && d.memberUids.size() <= 50
         && d.members is map && d.members.size() <= 50
         && d.hostMemberId in d.members
         && d.members[d.hostMemberId].uid == d.hostUid
         && isText(d.inviteToken, 64)
-        && isTime(d.createdAt) && isTime(d.updatedAt)
-        && validLedger(d);
+        && isTime(d.createdAt) && isTime(d.updatedAt);
     }
 
     // Running totals (src/lib/ledger.ts). Optional: groups created before
@@ -131,6 +132,17 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if verified() && userId == me() && validProfile(request.resource.data);
       allow delete: if false;
+
+      // Which spot was mine in a group I left: a private note that lets the
+      // app put me back in it if I return. It grants nothing by itself: the
+      // group's rules check that the spot really belongs to this account.
+      match /left/{gid} {
+        allow get, delete: if verified() && userId == me();
+        allow create, update: if verified() && userId == me()
+          && request.resource.data.keys().hasOnly(['memberId', 'leftAt'])
+          && isText(request.resource.data.memberId, 128)
+          && serverNow(request.resource.data.leftAt);
+      }
     }
 
     // ---------- invite links ----------
@@ -168,6 +180,7 @@ service cloud.firestore {
 
       allow create: if verified()
         && validGroup(request.resource.data)
+        && validLedger(request.resource.data)
         && request.resource.data.hostUid == me()
         && request.resource.data.memberUids == [me()]
         && isNow(request.resource.data.createdAt)
@@ -175,9 +188,14 @@ service cloud.firestore {
         && emptyLedger(request.resource.data);
 
       allow update: if validGroup(request.resource.data)
-        // once a group has running totals it keeps them
-        && (!('balances' in resource.data) || 'balances' in request.resource.data)
-        && (hostEdit() || joinGroup() || ledgerWrite());
+        // Leaving can't touch the balances or the list of spots, so they aren't
+        // added up again: that keeps big groups inside the rules' step budget.
+        && (leaveGroup()
+            || (validLedger(request.resource.data)
+                // once a group has running totals it keeps them
+                && (!('balances' in resource.data) || 'balances' in request.resource.data)
+                // money first: it's the common case, and the costliest to check
+                && (ledgerWrite() || hostEdit() || joinGroup())));
 
       allow delete: if verified() && resource.data.hostUid == me();
 
@@ -243,7 +261,8 @@ service cloud.firestore {
           && after.memberUids.toSet() == before.memberUids.toSet().union([me()].toSet())
           && (inv.memberId != null
                 ? claimSlot(before, after, inv.memberId, memberDiff)
-                : addOwnSlot(after, after.lastJoinMemberId, memberDiff));
+                : (addOwnSlot(after, after.lastJoinMemberId, memberDiff)
+                   || returnToOwnSlot(before, after, after.lastJoinMemberId, memberDiff)));
       }
 
       // Personal link: take over exactly that one unclaimed person, once.
@@ -262,6 +281,43 @@ service cloud.firestore {
           && memberDiff.addedKeys() == [newId].toSet()
           && after.members[newId].uid == me()
           && after.members[newId].removed == false;
+      }
+
+      // Group link, for someone who was here before: back into the spot that
+      // already belongs to their account, with its history, and nothing else.
+      function returnToOwnSlot(before, after, mid, memberDiff) {
+        return memberDiff.affectedKeys() == [mid].toSet()
+          && before.members[mid].uid == me()
+          && before.members[mid].removed == true
+          && after.members[mid].diff(before.members[mid]).affectedKeys().hasOnly(['removed', 'leftAt'])
+          && after.members[mid].removed == false
+          && !('leftAt' in after.members[mid]);
+      }
+
+      // Leaving: only yourself, never the host, and only when you neither owe
+      // nor are owed anything. Checked against the balance on the server at
+      // this moment, so an outdated screen can't get around it. Groups without
+      // running totals can't be checked, so they have to be upgraded first.
+      // Your spot stays (hidden) so past expenses keep your name.
+      function leaveGroup() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let mid = after.lastLeaveMemberId;
+        return verified()
+          && me() in before.memberUids
+          && before.hostUid != me()
+          && after.diff(before).affectedKeys().hasOnly(['members', 'memberUids', 'lastLeaveMemberId', 'updatedAt'])
+          && serverNow(after.updatedAt)
+          && 'balances' in before
+          && before.balances.get(mid, 0) == 0
+          && after.memberUids.size() == before.memberUids.size() - 1
+          && after.memberUids.toSet() == before.memberUids.toSet().difference([me()].toSet())
+          && after.members.diff(before.members).affectedKeys() == [mid].toSet()
+          && before.members[mid].uid == me()
+          && before.members[mid].removed == false
+          && after.members[mid].diff(before.members[mid]).affectedKeys() == ['removed', 'leftAt'].toSet()
+          && after.members[mid].removed == true
+          && after.members[mid].leftAt == request.time;
       }
 
       // ---------- expenses & payments ----------

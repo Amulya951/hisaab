@@ -52,7 +52,8 @@ function SettleForm({
   draftId: string;
   onDone: () => void;
 }) {
-  const members = view.activeMembers;
+  // Includes anyone who has gone but isn't settled, so their payment can still be recorded.
+  const members = view.moneyMembers;
   const me = view.meId;
 
   // Default: the first suggested payment that involves me, else the first one, else me paying someone.
@@ -80,6 +81,8 @@ function SettleForm({
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (from === to) return setError('Pick two different people.');
+    // Someone can leave while this is open.
+    if (![from, to].every((id) => members.some((m) => m.id === id))) return setError('Pick people who are in the group.');
     if (!amount) return setError('Enter an amount greater than ₹0.');
     const sent = tryWrite(() => addSettlement(view.group, { from, to, amount }, draftId));
     if (sent === null) return; // not sent (too fast): keep the form

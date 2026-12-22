@@ -16,6 +16,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   deleteField,
@@ -645,5 +646,138 @@ describe('invite links can expire', () => {
     await assertSucceeds(setDoc(doc(as(HOST), 'invites', 'fast-clock-link-000000001'), inv(days(44))));
     await assertFails(setDoc(doc(as(HOST), 'invites', 'sixty-day-link-0000000001'), inv(days(60))));
     await assertFails(setDoc(doc(as(HOST), 'invites', 'one-year-link-00000000001'), inv(days(365))));
+  });
+});
+
+describe('leaving a group', () => {
+  const TOKEN = 'ledger-group-token-0000001';
+  const settled = { 'm-host': 0, 'm-friend': 0, 'm-rahul': 0, 'm-priya': 0 };
+  const setBalances = (balances: Record<string, number>) =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, 'groups', LGID), { balances });
+    });
+  const leaving = (uid: string, mid: string, extra: Record<string, unknown> = {}) => ({
+    memberUids: arrayRemove(uid), [`members.${mid}.removed`]: true, [`members.${mid}.leftAt`]: NOW(),
+    lastLeaveMemberId: mid, updatedAt: NOW(), ...extra });
+  const leave = (uid: string, mid: string, extra: Record<string, unknown> = {}, gid = LGID) =>
+    updateDoc(doc(as(uid), 'groups', gid), leaving(uid, mid, extra));
+  const groupLink = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'invites', TOKEN), {
+        groupId: LGID, groupName: 'Goa trip', memberId: null, memberName: null, createdBy: HOST, createdAt: 1 });
+    });
+  const comeBack = (uid: string, mid: string, extra: Record<string, unknown> = {}) =>
+    updateDoc(doc(as(uid), 'groups', LGID), {
+      memberUids: arrayUnion(uid), [`members.${mid}.removed`]: false, [`members.${mid}.leftAt`]: deleteField(),
+      lastJoinToken: TOKEN, lastJoinMemberId: mid, updatedAt: NOW(), ...extra });
+
+  it('a settled member can leave, and then loses access', async () => {
+    await setBalances(settled);
+    await assertSucceeds(leave(FRIEND, 'm-friend'));
+    await assertFails(getDoc(doc(as(FRIEND), 'groups', LGID)));
+    await assertFails(getDocs(collection(as(FRIEND), 'groups', LGID, 'entries')));
+  });
+
+  it('someone who owes money, or is owed it, cannot leave', async () => {
+    await assertFails(leave(FRIEND, 'm-friend')); // owes 300
+    await setBalances({ ...settled, 'm-friend': 1, 'm-host': -1 });
+    await assertFails(leave(FRIEND, 'm-friend')); // is owed 1 paisa
+  });
+
+  it('nobody can clear their own balance on the way out', async () => {
+    await assertFails(leave(FRIEND, 'm-friend', { 'balances.m-friend': 0, 'balances.m-host': 30000 }));
+    await assertFails(leave(FRIEND, 'm-friend', { 'balances.m-friend': deleteField() }));
+  });
+
+  it('naming a settled person instead of yourself does not work', async () => {
+    await assertFails(leave(FRIEND, 'm-priya')); // Priya is settled, Friend is not
+    await assertFails(leave(FRIEND, 'm-friend', { lastLeaveMemberId: 'm-priya' }));
+  });
+
+  it('the host cannot leave, and nobody can make someone else leave', async () => {
+    await setBalances(settled);
+    await assertFails(leave(HOST, 'm-host'));
+    await assertFails(updateDoc(doc(as(FRIEND), 'groups', LGID), leaving(HOST, 'm-host')));
+    await assertFails(leave(STRANGER, 'm-friend'));
+  });
+
+  it('leaving cannot sneak in other changes', async () => {
+    await setBalances(settled);
+    await assertFails(leave(FRIEND, 'm-friend', { name: 'Mine' }));
+    await assertFails(leave(FRIEND, 'm-friend', { 'members.m-friend.name': 'Ghost' }));
+    await assertFails(leave(FRIEND, 'm-friend', { 'members.m-rahul.removed': true }));
+    await assertFails(leave(FRIEND, 'm-friend', { [`members.m-friend.leftAt`]: 5 }));
+    await assertFails(leave(FRIEND, 'm-friend', { memberUids: [] }));
+  });
+
+  it('a group without running totals cannot be left until it has them', async () => {
+    await assertFails(leave(FRIEND, 'm-friend', {}, GID));
+  });
+
+  it('a late expense that includes someone who left is still accepted, so no real cost is lost', async () => {
+    await setBalances(settled);
+    await assertSucceeds(leave(FRIEND, 'm-friend'));
+    const db = as(HOST);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', LGID, 'entries', 'late'), expense(HOST, { groupId: LGID }));
+    batch.update(doc(db, 'groups', LGID), dinnerTotals('late'));
+    await assertSucceeds(batch.commit());
+  });
+
+  it('the group link puts someone who left back in their own spot, and only that one', async () => {
+    await setBalances(settled);
+    await groupLink();
+    await assertSucceeds(leave(FRIEND, 'm-friend'));
+    await assertFails(comeBack(STRANGER, 'm-friend'));
+    await assertFails(comeBack(FRIEND, 'm-rahul'));
+    await assertFails(comeBack(FRIEND, 'm-friend', { 'members.m-friend.name': 'Host' }));
+    await assertFails(comeBack(FRIEND, 'm-friend', { lastJoinToken: GROUPLINK })); // another group's link
+    await assertSucceeds(comeBack(FRIEND, 'm-friend'));
+    await assertSucceeds(leave(FRIEND, 'm-friend')); // and can leave again
+  });
+
+  it('leaving a 50-person group fits the rules engine', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `m${i}`);
+    const uids = ids.map((id) => `u-${id}`);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'groups', 'g50'), {
+        ...groupDoc(), hostUid: uids[0], hostMemberId: 'm0', memberUids: uids,
+        members: Object.fromEntries(ids.map((id, i) => [id, { name: id, uid: uids[i], removed: false, order: i }])),
+        balances: Object.fromEntries(ids.map((id, i) => [id, i === 49 ? 0 : i % 2 ? -123456 : i === 48 ? 0 : 123456])),
+        entryCount: 1, expenseCount: 1, totalSpent: 1,
+      });
+    });
+    await assertFails(leave(uids[1]!, 'm1', {}, 'g50'));
+    await assertSucceeds(leave(uids[49]!, 'm49', {}, 'g50'));
+  });
+
+  it('in a full 50-person group, a member who is not the host can still add a 50-way expense', async () => {
+    const ids = Array.from({ length: 50 }, (_, i) => `m${i}`);
+    const uids = ids.map((id) => `u-${id}`);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, 'groups', 'g50'), {
+        ...groupDoc(), hostUid: uids[0], hostMemberId: 'm0', memberUids: uids,
+        members: Object.fromEntries(ids.map((id, i) => [id, { name: id, uid: uids[i], removed: false, order: i }])),
+        balances: Object.fromEntries(ids.map((id) => [id, 0])), entryCount: 0, expenseCount: 0, totalSpent: 0,
+        lastEntryId: 'x', lastJoinToken: GROUPLINK, lastJoinMemberId: 'm49', lastLeaveMemberId: 'm48',
+      });
+    });
+    const db = as(uids[49]!);
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'groups', 'g50', 'entries', 'big'), expense(uids[49]!, {
+      groupId: 'g50', paidBy: 'm49', amount: 50000, shares: Object.fromEntries(ids.map((id) => [id, 1000])) }));
+    batch.update(doc(db, 'groups', 'g50'), {
+      ...Object.fromEntries(ids.map((id) => [`balances.${id}`, increment(id === 'm49' ? 49000 : -1000)])),
+      entryCount: increment(1), expenseCount: increment(1), totalSpent: increment(50000), lastEntryId: 'big', updatedAt: NOW() });
+    await assertSucceeds(batch.commit());
+  });
+
+  it('the note of which spot was mine is private', async () => {
+    const note = { memberId: 'm-friend', leftAt: NOW() };
+    await assertSucceeds(setDoc(doc(as(FRIEND), 'users', FRIEND, 'left', LGID), note));
+    await assertSucceeds(getDoc(doc(as(FRIEND), 'users', FRIEND, 'left', LGID)));
+    await assertFails(getDoc(doc(as(HOST), 'users', FRIEND, 'left', LGID)));
+    await assertFails(setDoc(doc(as(HOST), 'users', FRIEND, 'left', LGID), note));
+    await assertFails(setDoc(doc(as(FRIEND), 'users', FRIEND, 'left', LGID), { ...note, more: 1 }));
   });
 });

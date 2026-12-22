@@ -4,6 +4,7 @@ import { usePrefs } from './usePrefs';
 import { readLedger, summarizeLedger } from '../lib/ledger';
 import { simplifyDebts } from '../lib/settle';
 import { canEditEntry, isHost, myMemberId } from '../lib/permissions';
+import { pastMembers, peopleWithMoney } from '../lib/leave';
 import type { Entry, Group, Member, Paise, Transfer } from '../types';
 
 export interface GroupView {
@@ -14,6 +15,12 @@ export interface GroupView {
   isHost: boolean;
   /** People who can be picked for new expenses (not removed). */
   activeMembers: Member[];
+  /** activeMembers, plus anyone who has gone but still owes or is owed money. */
+  moneyMembers: Member[];
+  /** People who left or were removed, latest first. */
+  pastMembers: Member[];
+  /** "Left" or "Removed" for someone no longer in the group, else null. */
+  goneLabel: (memberId: string) => 'Left' | 'Removed' | null;
   /** Visible (not removed) entries loaded so far, newest first. May be only the newest page. */
   entries: Entry[];
   balances: Record<string, Paise>;
@@ -102,6 +109,12 @@ export function useActiveGroupView(): GroupView | null {
       meId,
       isHost: isHost(group, uid),
       activeMembers: group.members.filter((m) => !m.removed),
+      moneyMembers: peopleWithMoney(group, balances),
+      pastMembers: pastMembers(group),
+      goneLabel: (id) => {
+        const m = byId.get(id);
+        return m?.removed ? (m.leftAt ? 'Left' : 'Removed') : null;
+      },
       entries,
       balances,
       transfers: simplifyDebts(balances),

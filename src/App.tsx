@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { LogOut, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { isConfigured } from './firebase/app';
-import { deleteGroup, writeErrorMessage } from './firebase/actions';
+import { deleteGroup, leaveGroup, writeErrorMessage } from './firebase/actions';
 import { useCloud } from './store/useCloud';
 import { usePrefs } from './store/usePrefs';
 import { useActiveGroupView } from './store/useGroupView';
 import { buildSummaryText } from './lib/summary';
+import { checkLeave } from './lib/leave';
+import { formatINR } from './lib/money';
 import { copyText } from './utils/clipboard';
 import { Header } from './components/Header';
 import { GroupSelector } from './components/GroupSelector';
@@ -36,6 +38,7 @@ import { HisaabMark } from './components/ui/HisaabMark';
 import { DESKTOP_QUERY, useMediaQuery } from './utils/useMediaQuery';
 import { MigrateBanner, OfflineBanner } from './components/Banners';
 import { Sheet } from './components/ui/Sheet';
+import { SettleUpSheet } from './components/SettleUpSheet';
 import { ConfirmDialog } from './components/ui/ConfirmDialog';
 import { Toaster, toast } from './components/ui/Toast';
 import { AvatarContext, type AvatarInfo } from './components/ui/Avatar';
@@ -92,6 +95,9 @@ type OpenSheet =
   | 'renameGroup'
   | 'groupOptions'
   | 'deleteGroup'
+  | 'leaveGroup'
+  | 'leaveUnsettled'
+  | 'leaveSettle'
   | 'profile';
 
 function Home() {
@@ -109,6 +115,8 @@ function Home() {
   const [sheet, setSheet] = useState<OpenSheet>(null);
   const [newGroupName, setNewGroupName] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const setActiveGroup = usePrefs((s) => s.setActiveGroup);
   const close = () => setSheet(null);
 
   const avatarInfo = useMemo<AvatarInfo>(
@@ -147,6 +155,58 @@ function Home() {
       setDeleting(false);
     }
   };
+
+  /** "Leave group" tapped: say what's in the way, or ask to confirm. */
+  const askLeave = () => {
+    if (!view || leaving) return;
+    const check = checkLeave(
+      view.group,
+      { uid: view.uid, memberId: view.meId },
+      { online: navigator.onLine, unsynced: view.pendingIds.size > 0 },
+    );
+    if (check.kind === 'ok') return setSheet('leaveGroup');
+    if (check.kind === 'unsettled') return setSheet('leaveUnsettled');
+    toast(
+      {
+        host: 'The host can’t leave the group.',
+        offline: 'You need to be online to leave a group.',
+        unsynced: 'Some of your changes are still uploading. Try again in a moment.',
+        notReady: 'This group is still getting ready. Try again in a moment.',
+      }[check.kind],
+    );
+  };
+
+  const leave = async () => {
+    if (!view) return;
+    const { group } = view;
+    close();
+    setLeaving(true);
+    toast(`Leaving "${group.name}"…`);
+    try {
+      const res = await leaveGroup(group.id);
+      if (res.kind === 'left') {
+        // Gone from the screen now, without waiting for the server to say so.
+        useCloud.setState((s) => ({ groups: s.groups.filter((g) => g.id !== group.id) }));
+        setActiveGroup(null);
+        setTab('balances');
+        toast(`You left "${group.name}"`);
+      } else {
+        // An expense arrived just now. The screen updates by itself; say why nothing happened.
+        toast(
+          res.balance < 0
+            ? `You now owe ${formatINR(-res.balance)}, so you’re still in the group.`
+            : `You’re now owed ${formatINR(res.balance)}, so you’re still in the group.`,
+        );
+      }
+    } catch (err) {
+      const denied = (err as { code?: string })?.code === 'permission-denied';
+      toast(denied ? 'Couldn’t leave: something in the group just changed. Please try again.' : writeErrorMessage(err));
+    } finally {
+      setLeaving(false);
+    }
+  };
+
+  const myBalance = view ? (view.balances[view.meId] ?? 0) : 0;
 
   // ---- Pieces shared by the phone and desktop layouts ----
 
@@ -238,6 +298,14 @@ function Home() {
                   onClick={() => !deleting && setSheet('deleteGroup')}
                 />
               )}
+              {!view.isHost && (
+                <OptionRow
+                  icon={<LogOut className="size-5" />}
+                  label={leaving ? 'Leaving…' : 'Leave group'}
+                  danger
+                  onClick={askLeave}
+                />
+              )}
             </div>
             {!view.isHost && (
               <p className="mt-3 px-1 text-xs text-muted">
@@ -259,6 +327,41 @@ function Home() {
             confirmLabel="Delete group"
             onConfirm={removeGroup}
             onCancel={() => setSheet('groupOptions')}
+          />
+
+          <ConfirmDialog
+            open={sheet === 'leaveGroup'}
+            title={`Leave "${view.group.name}"?`}
+            message={
+              <>
+                You’re settled up. You’ll lose access to this group, and your past expenses stay for the others. To come
+                back, you’ll need an invite link.
+              </>
+            }
+            confirmLabel="Leave group"
+            onConfirm={leave}
+            onCancel={() => setSheet('groupOptions')}
+          />
+          <ConfirmDialog
+            open={sheet === 'leaveUnsettled'}
+            title="Settle up first"
+            message={
+              <>
+                {myBalance < 0 ? 'You still owe ' : 'You’re still owed '}
+                <strong className="text-ink">{formatINR(Math.abs(myBalance))}</strong> in this group. You can leave once
+                that’s settled. If it’s already been paid, record the payment.
+              </>
+            }
+            confirmLabel="Record payment"
+            safe
+            onConfirm={() => setSheet('leaveSettle')}
+            onCancel={() => setSheet('groupOptions')}
+          />
+          <SettleUpSheet
+            open={sheet === 'leaveSettle'}
+            onClose={close}
+            view={view}
+            draft={view.transfers.find((t) => t.from === view.meId || t.to === view.meId) ?? null}
           />
         </>
       )}

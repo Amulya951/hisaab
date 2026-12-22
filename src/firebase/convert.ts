@@ -39,6 +39,7 @@ export function docToGroup(id: string, d: DocumentData): Group {
       uid: m.uid ?? null,
       removed: !!m.removed,
       order: Number(m.order ?? 0),
+      ...(m.leftAt !== undefined ? { leftAt: toMillis(m.leftAt) } : {}),
       ...(m.upiId ? { upiId: m.upiId } : {}),
     }))
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));

@@ -78,6 +78,7 @@ describe('Content-Security-Policy', () => {
     expect(sources('font-src')).toEqual(["'self'"]);
     expect(sources('worker-src')).toEqual(["'self'"]);
     expect(sources('manifest-src')).toEqual(["'self'"]);
-    expect(sources('img-src')).toEqual(expect.arrayContaining(["'self'", 'data:', 'blob:']));
+    // cleardot.gif: Firestore's own connection test, loaded when the network drops.
+    expect(sources('img-src')).toEqual(["'self'", 'data:', 'blob:', 'https://www.google.com/images/cleardot.gif']);
   });
 });

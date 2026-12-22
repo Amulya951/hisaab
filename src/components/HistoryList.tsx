@@ -3,6 +3,7 @@ import { m, useMotionValue, useTransform, type PanInfo } from 'motion/react';
 import { ChevronDown, CloudUpload, HandCoins, History, Inbox, Pencil, Trash2 } from 'lucide-react';
 import type { Entry, Expense, Paise, Settlement } from '../types';
 import { formatINR } from '../lib/money';
+import { peopleIn } from '../lib/leave';
 import { removeEntry, tryWrite } from '../firebase/actions';
 import { useCloud } from '../store/useCloud';
 import type { GroupView } from '../store/useGroupView';
@@ -57,6 +58,12 @@ export function HistoryList({ view }: { view: GroupView }) {
     toRemove && toRemove.createdBy && toRemove.createdBy !== view.uid
       ? ` It was added by ${view.addedBy(toRemove)}.`
       : '';
+
+  // Deleting money that involves someone who has gone gives them a balance again.
+  const gone = toRemove ? peopleIn(toRemove).filter((id) => view.goneLabel(id)).map(view.fullNameOf) : [];
+  const goneNote = gone.length
+    ? ` ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer in this group, so this can leave them owing money, or being owed it.`
+    : '';
 
   return (
     <div className="space-y-5 px-4">
@@ -126,6 +133,7 @@ export function HistoryList({ view }: { view: GroupView }) {
                 </>
               )}{' '}
               will be removed for everyone in the group and balances recalculated.{removerNote}
+              {goneNote}
             </>
           )
         }

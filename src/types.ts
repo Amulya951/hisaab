@@ -19,6 +19,8 @@ export interface Member {
   uid: string | null;
   /** Soft-removed: hidden from new expenses, kept so history still renders. */
   removed: boolean;
+  /** When they left by themselves (absent if the host removed them, or if they're still here). */
+  leftAt?: number;
   /** Stable display order (Firestore maps don't keep insertion order). */
   order: number;
   /** v2: UPI VPA (e.g. "rahul@okaxis") used to build settle-up payment links. */
