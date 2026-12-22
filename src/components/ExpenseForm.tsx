@@ -101,6 +101,12 @@ function ExpenseFormBody({
   // Keep group order (host first) so leftover paise from equal splits land predictably.
   const selectedIds = members.filter((m) => selected.has(m.id)).map((m) => m.id);
 
+  // Someone can leave (or be removed) while this form is open. A new expense shouldn't include
+  // them; an old one may, but changing it changes what someone who has gone owes.
+  const gone = [...new Set([paidBy, ...(mode === 'equal' ? selectedIds : members.map((m) => m.id).filter((id) => exactStrs[id]?.trim()))])]
+    .filter((id) => view.goneLabel(id) !== null)
+    .map(view.fullNameOf);
+
   // Recomputed every render: it's a handful of integer ops, cheaper than memo bookkeeping.
   const { shares, error, exact } = (() => {
     let error: string | null = null;
@@ -108,6 +114,7 @@ function ExpenseFormBody({
     else if (amount === null) error = 'That amount doesn’t look right. Use numbers, up to 2 decimals.';
     else if (amount === 0) error = 'Amount must be more than ₹0.';
     const total = amount ?? 0;
+    if (!editing && gone.length) error ??= `${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer in this group. Take them out to save.`;
 
     if (mode === 'equal') {
       if (selectedIds.length === 0) error ??= 'Pick at least one person to split with.';
@@ -181,6 +188,13 @@ function ExpenseFormBody({
             Add friends
           </button>
         </div>
+      )}
+
+      {editing && gone.length > 0 && (
+        <p className="rounded-md bg-surface-2 p-3 text-sm text-muted">
+          {gone.join(', ')} {gone.length === 1 ? 'is' : 'are'} no longer in this group. Changing the amount or the split
+          can leave them owing money, or being owed it.
+        </p>
       )}
 
       {/* Amount: big, centred, focused on open */}

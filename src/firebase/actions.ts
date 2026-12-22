@@ -15,6 +15,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
   type DocumentData,
@@ -23,6 +24,7 @@ import { fb } from './app';
 import { docToEntry, docToGroup, entryToDoc, groupToDoc } from './convert';
 import { currentUid, useCloud } from '../store/useCloud';
 import { isMemberReferenced } from '../lib/balances';
+import { canConfirm, waitingDelta } from '../lib/payments';
 import { ledgerDelta, summarizeLedger, type Ledger } from '../lib/ledger';
 import { checkExactSplit, withoutZeroShares } from '../lib/split';
 import { formatINR } from '../lib/money';
@@ -61,6 +63,8 @@ export const GROUP_LINK_DAYS = 30;
 const groupLinkExpiry = () => Timestamp.fromMillis(now() + GROUP_LINK_DAYS * 86_400_000);
 const groupRef = (gid: string) => doc(db(), 'groups', gid);
 const entryRef = (gid: string, eid: string) => doc(db(), 'groups', gid, 'entries', eid);
+/** Private note: which spot was mine in a group I left (so I can get it back). */
+const leftRef = (uid: string, gid: string) => doc(db(), 'users', uid, 'left', gid);
 const inviteRef = (token: string) => doc(db(), 'invites', token);
 
 const clean = (s: string) => s.trim().replace(/\s+/g, ' ');
@@ -200,6 +204,7 @@ export function addMember(group: Group, name: string): Result {
         updateFields(group.id, [
           new FieldPath('members', existing.id, 'removed'), false,
           new FieldPath('members', existing.id, 'uid'), null,
+          new FieldPath('members', existing.id, 'leftAt'), deleteField(),
           'updatedAt', serverNow(),
         ])
       : updateFields(group.id, [
@@ -268,6 +273,67 @@ export function removeMember(group: Group, memberId: string, ctx: RemoveContext)
   return { ok: true };
 }
 
+/**
+ * Groups just left. For a moment this device's copy can still list one, so
+ * sync.ts hides it until the server's list no longer has it.
+ */
+export const justLeft = new Set<string>();
+
+export type LeaveResult =
+  | { kind: 'left' }
+  /** The server's balance isn't zero (an expense arrived since the screen was drawn). */
+  | { kind: 'unsettled'; balance: Paise }
+  /** A payment of mine is waiting to be confirmed. */
+  | { kind: 'unconfirmed' };
+
+/**
+ * Leaves a group (not for the host). The person must neither owe nor be owed
+ * anything, checked on the server's copy and again by the rules.
+ *
+ * In a transaction, not an ordinary write: those are queued while offline and
+ * sent later, and nobody should drop out of a group hours after they tapped
+ * the button. A transaction either happens now or fails. Changes still on
+ * their way from this device go first, so they count.
+ *
+ * The spot stays in the group, hidden, so past expenses keep the name; a
+ * private note remembers which one it was, for coming back (joinWithInvite).
+ */
+export async function leaveGroup(gid: string): Promise<LeaveResult> {
+  if (!navigator.onLine) throw new Error('offline');
+  const uid = currentUid();
+  const result = await confirmed(
+    guardWrite(null, async () => {
+      await confirmed(waitForPendingWrites(db()), 10_000);
+      return runTransaction(db(), async (tx): Promise<LeaveResult> => {
+        const snap = await tx.get(groupRef(gid));
+        if (!snap.exists()) throw Object.assign(new Error('Group not found'), { code: 'not-found' });
+        const group = docToGroup(gid, snap.data());
+        const mine = group.members.find((m) => m.uid === uid && !m.removed);
+        if (!mine) throw Object.assign(new Error('Not in this group'), { code: 'not-found' });
+        const balance = group.balances?.[mine.id] ?? 0;
+        if (balance !== 0) return { kind: 'unsettled', balance };
+        if (group.unconfirmed?.[mine.id]) return { kind: 'unconfirmed' };
+        tx.update(
+          groupRef(gid),
+          new FieldPath('members', mine.id, 'removed'), true,
+          new FieldPath('members', mine.id, 'leftAt'), serverNow(),
+          'memberUids', arrayRemove(uid),
+          'lastLeaveMemberId', mine.id,
+          'updatedAt', serverNow(),
+        );
+        tx.set(leftRef(uid, gid), { memberId: mine.id, leftAt: serverNow() });
+        return { kind: 'left' };
+      });
+    })!,
+    25_000,
+  );
+  if (result.kind === 'left') {
+    justLeft.add(gid);
+    useCloud.setState((s) => ({ groups: s.groups.filter((g) => g.id !== gid) }));
+  }
+  return result;
+}
+
 // ─── Expenses & payments ─────────────────────────────────────────────────────
 
 export interface ExpenseInput {
@@ -295,6 +361,7 @@ const versionOf = (e: Entry) => `${e.rev ?? 0}:${e.updatedAt ?? e.createdAt}`;
 export const writeKeys = {
   newEntry: (draftId: string) => `entry:${draftId}`,
   editEntry: (e: Entry) => `entry:${e.id}@${versionOf(e)}`,
+  confirmPayment: (e: Entry) => `entry:${e.id}@${versionOf(e)}:confirm`,
   removeEntry: (e: Entry) => `entry:${e.id}@${versionOf(e)}:remove`,
   newGroup: (draftId: string) => `group:${draftId}`,
 };
@@ -341,8 +408,14 @@ function sendEntry(group: Group, change: EntryChange): Promise<void> {
   const after = change.op === 'create' ? change.entry : change.after;
   const batch = writeBatch(db());
   if (change.op === 'create') {
+    // Without running totals nothing can count waiting payments, so an older group's
+    // payment is saved as before, until the group is upgraded (when it's next opened).
+    const { confirmedBy, confirmedAt: _at, ...rest } = entryToDoc(after);
     batch.set(entryRef(group.id, after.id), {
-      ...entryToDoc(after),
+      ...rest,
+      ...(ledger && confirmedBy !== undefined
+        ? { confirmedBy, confirmedAt: confirmedBy === null ? null : serverNow() }
+        : {}),
       createdAt: serverNow(),
       updatedAt: serverNow(),
       ...(ledger ? { rev: 0 } : {}),
@@ -361,6 +434,8 @@ function sendEntry(group: Group, change: EntryChange): Promise<void> {
     if (d.entryCount) pairs.push('entryCount', increment(d.entryCount));
     if (d.expenseCount) pairs.push('expenseCount', increment(d.expenseCount));
     if (d.totalSpent) pairs.push('totalSpent', increment(d.totalSpent));
+    const waiting = waitingDelta(change.op === 'create' ? null : change.before, after);
+    if (waiting) pairs.push(new FieldPath('unconfirmed', waiting.from), increment(waiting.by));
   }
   const [field, value, ...rest] = pairs;
   batch.update(groupRef(group.id), field as string | FieldPath, value, ...rest);
@@ -419,8 +494,25 @@ export function addSettlement(group: Group, input: { from: string; to: string; a
   const s: Settlement = {
     kind: 'settlement', id: draftId, groupId: group.id, ...input,
     createdAt: t, createdBy: uid, updatedAt: t, updatedBy: uid, deleted: false,
+    // Waits for whoever received it, unless the person recording it can vouch for it.
+    confirmedBy: canConfirm(group, input, uid) ? uid : null,
   };
   return commitEntry(group, { op: 'create', entry: s }, writeKeys.newEntry(draftId));
+}
+
+/** "Yes, I got it": the payment stops waiting. (Refusing it is removeEntry.) */
+export function confirmPayment(group: Group, payment: Settlement): boolean {
+  const uid = currentUid();
+  return commitEntry(
+    group,
+    {
+      op: 'update',
+      before: payment,
+      after: { ...payment, confirmedBy: uid },
+      patch: { confirmedBy: uid, confirmedAt: serverNow(), updatedBy: uid },
+    },
+    writeKeys.confirmPayment(payment),
+  );
 }
 
 /** Soft delete: hidden everywhere and excluded from balances, but kept on record. */
@@ -583,29 +675,50 @@ export async function previewInvite(token: string): Promise<InvitePreview | 'exp
 
 /**
  * Joins the group. Personal link: attaches my account to that person's spot
- * (their whole history becomes mine). Group link: adds me as a new person.
+ * (their whole history becomes mine). Group link: adds me as a new person,
+ * or, if I left this group before, puts me back in my old spot.
  * The rules check the token, so this only works with a real invite.
  */
 export async function joinWithInvite(inv: InvitePreview): Promise<void> {
   const uid = currentUid();
   const t = now();
-  const mid = newId();
-  const sent = guardWrite(`join:${inv.token}`, () =>
-    inv.memberId
-      ? updateFields(inv.groupId, [
-          'memberUids', arrayUnion(uid),
-          new FieldPath('members', inv.memberId, 'uid'), uid,
-          'lastJoinToken', inv.token,
-          'updatedAt', serverNow(),
-        ])
-      : updateFields(inv.groupId, [
-          'memberUids', arrayUnion(uid),
-          new FieldPath('members', mid), { name: myName().slice(0, 30), uid, removed: false, order: t },
-          'lastJoinToken', inv.token,
-          'lastJoinMemberId', mid,
-          'updatedAt', serverNow(),
-        ]),
-  );
+  justLeft.delete(inv.groupId);
+  const old = inv.memberId
+    ? null
+    : await getDoc(leftRef(uid, inv.groupId)).then(
+        (d) => (d.data()?.memberId as string | undefined) ?? null,
+        () => null, // can't tell: join as a new person
+      );
+  const access = ['memberUids', arrayUnion(uid), 'lastJoinToken', inv.token, 'updatedAt', serverNow()];
+  const claim = (mid: string) => updateFields(inv.groupId, [...access, new FieldPath('members', mid, 'uid'), uid]);
+  const goBack = (mid: string) =>
+    updateFields(inv.groupId, [
+      ...access,
+      new FieldPath('members', mid, 'removed'), false,
+      new FieldPath('members', mid, 'leftAt'), deleteField(),
+      'lastJoinMemberId', mid,
+    ]);
+  const addNew = () => {
+    const mid = newId();
+    return updateFields(inv.groupId, [
+      ...access,
+      new FieldPath('members', mid), { name: myName().slice(0, 30), uid, removed: false, order: t },
+      'lastJoinMemberId', mid,
+    ]);
+  };
+  // No duplicate key: the same link may be used again after leaving. (A double
+  // tap can't join twice: the rules refuse someone who is already in.)
+  const sent = guardWrite(null, async () => {
+    if (inv.memberId) return claim(inv.memberId);
+    if (!old) return addNew();
+    try {
+      await goBack(old);
+    } catch (err) {
+      // The spot isn't mine anymore (e.g. the host gave it to someone else).
+      if ((err as { code?: string })?.code !== 'permission-denied') throw err;
+      await addNew();
+    }
+  });
   if (sent) await confirmed(sent);
 }
 

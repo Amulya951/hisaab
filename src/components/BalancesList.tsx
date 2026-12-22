@@ -37,8 +37,8 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
   }
 
   const { transfers, balances } = view;
-  // Hide soft-removed members (they always have a zero balance).
-  const people = view.group.members.filter((m) => !m.removed);
+  // People who have gone show up only while they still owe or are owed something.
+  const people = view.moneyMembers;
   // Bars are drawn relative to the largest balance either way.
   const largest = Math.max(0, ...people.map((m) => Math.abs(balances[m.id] ?? 0)));
 
@@ -60,7 +60,11 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
             <Stamp />
             <div>
               <p className="font-semibold">All settled up</p>
-              <p className="text-sm text-muted">Nobody owes anybody in this group.</p>
+              <p className="text-sm text-muted">
+                {view.waiting.length === 0
+                  ? 'Nobody owes anybody in this group.'
+                  : `Once ${view.waiting.length === 1 ? 'a payment is' : `${view.waiting.length} payments are`} confirmed, nobody owes anybody.`}
+              </p>
             </div>
           </div>
         ) : (
@@ -83,7 +87,14 @@ export function BalancesList({ view, onAddExpense }: { view: GroupView; onAddExp
               <li key={m.id} className="flex items-center gap-3 px-4 py-3">
                 <Avatar id={m.id} name={view.fullNameOf(m.id)} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{view.nameOf(m.id)}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-medium">{view.nameOf(m.id)}</span>
+                    {view.goneLabel(m.id) && (
+                      <span className="shrink-0 rounded-sm bg-surface-2 px-1.5 text-xs text-muted">
+                        {view.goneLabel(m.id)}
+                      </span>
+                    )}
+                  </span>
                   <BalanceBar balance={b} largest={largest} index={i} />
                 </span>
                 {/* min-w-24: the same width on every row, so the bars share one centre axis */}

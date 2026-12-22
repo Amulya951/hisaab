@@ -42,7 +42,8 @@ export function PrivacyTermsSheet({ open, onClose }: { open: boolean; onClose: (
           </Item>
           <Item title="Your control">
             Change your name or photo at any time, and download a backup of all your groups from your profile. A group&rsquo;s
-            host can delete the group and everything in it. To have your account deleted, contact the site owner.
+            host can delete the group and everything in it. Anyone else can leave a group once they are settled up; their
+            past expenses and the name on them stay for the others. To have your account deleted, contact the site owner.
           </Item>
         </Part>
 

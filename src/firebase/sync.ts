@@ -13,10 +13,11 @@ import {
 } from 'firebase/firestore';
 import { appCheckReady, fb, isConfigured } from './app';
 import { docToEntry, docToGroup, docToProfile } from './convert';
-import { backfillLedger } from './actions';
+import { backfillLedger, justLeft } from './actions';
 import { activeGroupOf, emptyData, newHistoryPaging, useCloud } from '../store/useCloud';
+import { hasWaiting } from '../lib/payments';
 import { usePrefs } from '../store/usePrefs';
-import type { Entry, Group } from '../types';
+import type { Entry, Group, Settlement } from '../types';
 
 /**
  * Keeps store/useCloud.ts in sync with Firestore for the signed-in account:
@@ -39,6 +40,32 @@ const profileSubs = new Map<string, Unsubscribe>();
 /** The one entries listener: which group, and how many entries (null = all of them). */
 let entriesSub: { gid: string; limit: number | null; unsub: Unsubscribe } | null = null;
 
+/** The open group's payments waiting to be confirmed; followed only while it has any. */
+let waitingSub: { gid: string; unsub: Unsubscribe } | null = null;
+
+function stopWaiting() {
+  if (!waitingSub) return;
+  waitingSub.unsub();
+  waitingSub = null;
+  useCloud.setState({ waiting: { groupId: null, list: [] } });
+}
+
+function syncWaiting(group: Group | undefined) {
+  if (!group || !hasWaiting(group)) return stopWaiting();
+  if (waitingSub?.gid === group.id) return;
+  stopWaiting();
+  const gid = group.id;
+  const unsub = onSnapshot(
+    query(collection(fb().db, 'groups', gid, 'entries'), where('confirmedBy', '==', null), where('deleted', '==', false)),
+    (snap) => {
+      const list = snap.docs.map((d) => docToEntry(d.id, d.data({ serverTimestamps: 'estimate' })) as Settlement);
+      useCloud.setState({ waiting: { groupId: gid, list: list.sort(newestFirst) } });
+    },
+    () => waitingSub?.gid === gid && stopWaiting(), // e.g. no longer in the group
+  );
+  waitingSub = { gid, unsub };
+}
+
 function stopEntries() {
   entriesSub?.unsub();
   entriesSub = null;
@@ -47,6 +74,7 @@ function stopEntries() {
 function stopData() {
   base.splice(0).forEach((u) => u());
   stopEntries();
+  stopWaiting();
   profileSubs.forEach((u) => u());
   profileSubs.clear();
   activeUid = null;
@@ -165,6 +193,7 @@ function syncActiveGroup() {
   const { groups, history } = useCloud.getState();
   const group = activeGroupOf(groups, usePrefs.getState().activeGroupId);
   syncProfiles(group);
+  syncWaiting(group);
   if (!group) {
     stopEntries();
     return;
@@ -213,7 +242,10 @@ function startData(user: User) {
       query(collection(db, 'groups'), where('memberUids', 'array-contains', user.uid)),
       { includeMetadataChanges: true }, // so we hear when the server confirms "no groups"
       (snap) => {
+        const listed = new Set(snap.docs.map((d) => d.id));
+        justLeft.forEach((gid) => !listed.has(gid) && justLeft.delete(gid));
         const groups = snap.docs
+          .filter((d) => !justLeft.has(d.id))
           .map((d) => docToGroup(d.id, d.data({ serverTimestamps: 'estimate' })))
           .sort((a, b) => a.createdAt - b.createdAt);
         const settled = !snap.metadata.fromCache || groups.length > 0 || !navigator.onLine;

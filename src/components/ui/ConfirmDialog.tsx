@@ -7,12 +7,14 @@ interface ConfirmDialogProps {
   title: string;
   message: ReactNode;
   confirmLabel?: string;
+  /** For a helpful next step rather than a destructive one: not red. */
+  safe?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
 
 /** Confirmation step for destructive actions (delete expense / group / member). */
-export function ConfirmDialog({ open, title, message, confirmLabel = 'Delete', onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, message, confirmLabel = 'Delete', safe = false, onConfirm, onCancel }: ConfirmDialogProps) {
   return (
     <Sheet
       open={open}
@@ -23,7 +25,7 @@ export function ConfirmDialog({ open, title, message, confirmLabel = 'Delete', o
           <button type="button" className={`${btn.secondary} h-12`} onClick={onCancel} autoFocus>
             Cancel
           </button>
-          <button type="button" className={btn.danger} onClick={onConfirm}>
+          <button type="button" className={safe ? btn.primary : btn.danger} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

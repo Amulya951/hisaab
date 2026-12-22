@@ -105,11 +105,13 @@ With `dev:emu`, nothing touches the real project and no real emails are sent; th
 - **Invite links** carry a 144-bit random token, so they can't be guessed.
   - Personal links work once, and only for the spot they were made for.
   - Only the host can make personal links or reset the group link.
+- **Payments are confirmed.** A payment you record waits until whoever received it says it arrived (or that it didn't, which removes it). The host can confirm for others, but not the host's own payments unless the receiver has no account in the group.
+- **Leaving.** Anyone but the host can leave a group once their balance is exactly zero and none of their payments is waiting to be confirmed; the server checks it at that moment. Their past expenses stay, and coming back by the group link returns them to the same spot. If an expense that includes them arrives later, they show up again in Balances, marked "Left".
   - Group links stop working after 30 days; the host can make a new one at any time.
 - **Shared devices.** Signing out also wipes this device's offline copy of your groups. Changing your password signs out your other devices.
 - **Profiles.** Friends in your groups can see your name and photo. Your email is never shown to them.
 - **Browser protections.** A Content-Security-Policy lets the page run only its own scripts and talk only to Firebase, so injected code has nowhere to go. The site can't be shown inside another website's frame (this stops click-jacking tricks), browsers may not guess file types, and other sites only ever see the site's address, never a full link, so an invite token can't leak. HTTPS is always on. All set in [`vercel.json`](vercel.json).
-- **Tested.** All of the above is enforced by [`firestore.rules`](firestore.rules) and covered by 63 rules tests (`npm run test:rules`). Hiding a button in the app is never the only protection.
+- **Tested.** All of the above is enforced by [`firestore.rules`](firestore.rules) and covered by 85 rules tests (`npm run test:rules`). Hiding a button in the app is never the only protection.
 
 ## Install on your phone (PWA)
 
